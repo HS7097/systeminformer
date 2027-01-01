@@ -1,0 +1,51 @@
+name: Chinese dashboard
+
+on:
+  push:
+    branches: [codex/zh-dashboard]
+  pull_request:
+    branches: [codex/zh-dashboard]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dashboard-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows x64 / Release
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Restore pinned Windows SDK dependencies
+        shell: cmd
+        run: nuget restore .\packages.config -NonInteractive -PackagesDirectory .\packages
+
+      - name: Prepare upstream tools and dependencies
+        shell: cmd
+        run: build\build_init.cmd
+
+      - name: Configure user-mode projects
+        shell: cmd
+        run: build\build_cmake.cmd Ninja Release msvc-amd64 generate
+
+      - name: Compile System Informer and plugins
+        shell: cmd
+        run: build\build_cmake.cmd Ninja Release msvc-amd64 build
+
+      - name: Verify x64 output
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bin = 'bin-cmake\Release64'
+          foreach ($file in 'SystemInformer.exe', 'plugins\ExtendedTools.dll') {
+            $item = Get-Item -LiteralPath (Join-Path $bin $file)
+            if ($item.Length -eq 0) { throw "Empty output: $file" }
+          }

@@ -111,7 +111,7 @@ struct Surface
     }
 };
 
-int main()
+static int testWindow()
 {
     INITCOMMONCONTROLSEX controls{sizeof(controls),ICC_STANDARD_CLASSES};
     InitCommonControlsEx(&controls);
@@ -136,6 +136,7 @@ int main()
         throw std::runtime_error("Missing action "+std::to_string(static_cast<int>(action)));
     };
     auto click=[&](Hit h) {
+        std::cout<<"Check action "<<static_cast<int>(h.action)<<", mode "<<h.data<<std::endl;
         int x=MulDiv(h.r.midX(),panel.dpi,96);
         int y=MulDiv(h.r.midY(),panel.dpi,96);
         SendMessageW(child,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(x,y));
@@ -199,7 +200,7 @@ int main()
     panel.hoverPosition = 0;
     assert(!panel.history.frames[panel.point()].get(panel.detail));
     s.render(panel);
-    panel.detail = 0;
+    click(find(Action::Close));
     panel.clearHover();
     panel.key(VK_SPACE);
     assert(panel.paused);
@@ -234,4 +235,18 @@ int main()
     SiDashboardDestroy(instance);
     DestroyWindow(parent);
     std::cout<<"Native UI, overlays, scale, timeline and handle checks passed"<<std::endl;
+    return 0;
+}
+
+int main()
+{
+    try
+    {
+        return testWindow();
+    }
+    catch (const std::exception& ex)
+    {
+        std::cerr << "Window test failed: " << ex.what() << std::endl;
+        return 1;
+    }
 }

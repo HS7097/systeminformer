@@ -73,13 +73,13 @@ void plot(Canvas& g, Rect r, const std::vector<Line>& series, double high,
             float x=offset+(width-2*offset)*i/8;
             graphics.DrawLine(&grid,x,offset,x,height-offset);
         }
-        if (showCursor)
-        {
-            float x=xx(cursor,series[0].values.size());
-            Gdiplus::Pen indicator(argb(g.theme.faint),dpi);
-            indicator.SetDashStyle(Gdiplus::DashStyleDot);
-            graphics.DrawLine(&indicator,x,0.f,x,height);
-        }
+    }
+    if (showCursor)
+    {
+        float x=xx(cursor,series[0].values.size());
+        Gdiplus::Pen indicator(argb(g.theme.faint),dpi);
+        indicator.SetDashStyle(Gdiplus::DashStyleDot);
+        graphics.DrawLine(&indicator,x,0.f,x,height);
     }
     std::vector<Gdiplus::PointF> points;
     for (auto& line:series)
@@ -463,6 +463,16 @@ void Panel::coreGrid(Canvas& g, Rect r, bool large)
     int gap=large?6:2;
     const auto start=first();
     const auto tracks=orderedLayers();
+    // The expanded grid uses one MHz scale so that equal heights on
+    // different cores mean the same clock. Keep tiny overview cells clear.
+    double maxMHz=0;
+    if (large)
+    {
+        for (size_t i=start;i<=history.cursor;++i)
+            for (const auto& core:history.frames[i].system.cores)
+                if (known(core.mhz)) maxMHz=std::max(maxMHz,core.mhz);
+    }
+    const double scaleMHz=std::max(1000.,ceiling(maxMHz*1.03));
     for (int j=0;j<count;++j)
     {
         int col=j%cols,row=j/cols;
@@ -480,6 +490,11 @@ void Panel::coreGrid(Canvas& g, Rect r, bool large)
         std::vector<Line> lines;
         auto load=samples(history,start,[&](const Tick& f){return f.total(view);});
         lines.push_back({ink,std::move(load),true});
+        if (maxMHz>0)
+        {
+            auto clocks=samples(history,start,[&](const Tick& f){return f.frequency(view);});
+            lines.push_back({t.muted,std::move(clocks),false,true,scaleMHz});
+        }
         for (auto it=tracks.rbegin();it!=tracks.rend();++it)
         {
             const auto& layer=**it;

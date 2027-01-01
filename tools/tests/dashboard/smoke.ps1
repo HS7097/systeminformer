@@ -83,7 +83,8 @@ public static class WindowCheck
 }
 '@
 
-$process = Start-Process -FilePath (Join-Path $directory 'SystemInformer.exe') -ArgumentList '-newinstance','-nokph' -WorkingDirectory $directory -PassThru -WindowStyle Hidden
+# Use the same no-argument launch as opening the executable from Explorer.
+$process = Start-Process -FilePath (Join-Path $directory 'SystemInformer.exe') -WorkingDirectory $directory -PassThru -WindowStyle Hidden
 $main = [IntPtr]::Zero
 try {
     $until = [DateTime]::UtcNow.AddSeconds(50)

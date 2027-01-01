@@ -180,6 +180,15 @@ static int testWindow()
     click(find(Action::SelectCore,3));
     assert(panel.expandedChart==int(Chart::Cpu));
     s.save(L"cores.png");
+    auto cell=find(Action::SelectCore,7);
+    panel.move(cell.r.midX(),cell.r.midY());
+    s.render(panel);
+    const auto midway=panel.point();
+    assert(panel.hoverCore==7 && midway>panel.first() && midway<panel.history.cursor);
+    cell=find(Action::SelectCore,11);
+    panel.move(cell.r.midX(),cell.r.midY());
+    assert(panel.hoverCore==11 && panel.point()==midway && !panel.paused);
+    s.render(panel);
     click(find(Action::SelectCore,7));
     assert(panel.selectedCore==7);
     click(find(Action::Close));

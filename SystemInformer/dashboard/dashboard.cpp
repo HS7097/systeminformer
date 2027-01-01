@@ -448,12 +448,14 @@ void Panel::move(int x, int y)
     }
     auto prev=at(mouseX,mouseY);
     const auto next=at(x,y);
+    const auto previousPoint=point();
     mouseX=x;mouseY=y;
     hovered=next.action==Action::Focus ? next.id : 0;
     hoverCore=next.action==Action::SelectCore ? next.data : -1;
-    hoverPosition=next.action==Action::Plot && next.r.w>1 ?
+    const bool onChart=next.action==Action::Plot || next.action==Action::SelectCore;
+    hoverPosition=onChart && next.r.w>1 ?
         std::clamp(double(x-next.r.x)/(next.r.w-1),0.,1.) : -1.;
-    if (next.action==Action::Plot || prev.action!=next.action || prev.id!=next.id || prev.data!=next.data)
+    if (previousPoint!=point() || prev.action!=next.action || prev.id!=next.id || prev.data!=next.data)
         redraw();
 }
 

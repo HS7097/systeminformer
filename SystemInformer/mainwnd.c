@@ -1261,6 +1261,13 @@ VOID PhMwpOnCommand(
         break;
     case ID_HACKER_SAVE:
         {
+            if (CurrentPage == DashboardPage)
+            {
+                PhShowMessage(WindowHandle, MB_OK | MB_ICONINFORMATION,
+                    L"监控面板只在内存中保留近期数据。需要导出进程列表时，请切换到“进程树”后保存。");
+                break;
+            }
+
             static PH_FILETYPE_FILTER filters[] =
             {
                 { L"Text files (*.txt;*.log)", L"*.txt;*.log" },

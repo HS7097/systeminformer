@@ -644,11 +644,17 @@ extern "C" void WINAPI SiDashboardDestroy(void* context)
     delete static_cast<Panel*>(context);
 }
 
+extern "C" BOOL WINAPI SiDashboardListening(void* context, ULONGLONG timestamp)
+{
+    auto& panel=*static_cast<Panel*>(context);
+    return panel.stream.listening() && timestamp-panel.lastPublished.load()>=500;
+}
+
 extern "C" void WINAPI SiDashboardPublish(void* context, const SI_DASH_ROW* rows, ULONG count,
     FLOAT cpu, const FLOAT* kernel, const FLOAT* user, ULONG processors, ULONGLONG timestamp)
 {
     auto& panel=*static_cast<Panel*>(context);
-    if (!panel.stream.listening() || timestamp-panel.lastPublished.load()<500) return;
+    if (!SiDashboardListening(context,timestamp)) return;
     panel.lastPublished=timestamp;
     try
     {

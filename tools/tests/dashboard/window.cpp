@@ -130,9 +130,9 @@ int main()
     s.render(panel);
     assert(panel.grouped && panel.visible.size()>300 && panel.visible.size()<500);
     assert(panel.area.divider*2+8==panel.area.bottom);
-    auto find=[&](Action action,int data=-1) {
+    auto find=[&](Action action,int data=INT_MIN) {
         for (auto& item:panel.hits)
-            if (item.action==action && (data<0 || item.data==data)) return item;
+            if (item.action==action && (data==INT_MIN || item.data==data)) return item;
         throw std::runtime_error("Missing action "+std::to_string(static_cast<int>(action)));
     };
     auto click=[&](Hit h) {
@@ -189,10 +189,18 @@ int main()
     auto point=panel.point();
     assert(point<panel.history.cursor);
     auto hovered=panel.history.frames[point].time;
-    panel.history.push(fixture(121,start));
+    auto incoming = fixture(121,start);
+    incoming.processes[0].created = 500;
+    panel.history.push(std::move(incoming));
     panel.reload();
     s.render(panel);
     assert(!panel.paused && panel.history.frames[panel.point()].time>hovered);
+    panel.detail = panel.history.rows[0].id;
+    panel.hoverPosition = 0;
+    assert(!panel.history.frames[panel.point()].get(panel.detail));
+    s.render(panel);
+    panel.detail = 0;
+    panel.clearHover();
     panel.key(VK_SPACE);
     assert(panel.paused);
     panel.key(VK_LEFT);

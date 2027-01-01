@@ -188,7 +188,7 @@ Readout reading(const Tick& f, View view)
     case Chart::Power:
         s.first=L"CPU "+unit(m.cpuWatts,L" W");
         s.second=L"GPU "+unit(m.gpuWatts,L" W");
-        if (!known(total)) s.value=L"未齐";
+        if (!known(total)) s.value=L"暂无合计";
         break;
     }
     return s;
@@ -287,7 +287,9 @@ void Panel::chart(Canvas& g, Rect r, View view, bool large)
         button(g,{x,y+1,width,head-2},title+L" ▾",Action::Disks,drive!=AllDisks);
         x+=width+2;
     }
-    g.text({x,y,right-x,head},info.value,t.ink,inner.w>=335?20:inner.w<235?13:16,true,DT_RIGHT);
+    int valueFont = inner.w>=335 ? 20 : inner.w<235 ? 13 : 16;
+    while (valueFont>10 && g.width(info.value,valueFont,true)>right-x) --valueFont;
+    g.text({x,y,right-x,head},info.value,t.ink,valueFont,true,DT_RIGHT);
     const bool grid=k==Chart::Cpu && view.core==CoreGrid;
     Text caption;
     if (k==Chart::Cpu)
@@ -515,9 +517,11 @@ void Panel::details(Canvas& g)
         }
         g.text({x+86,5,w-2*x-250,34},r->name,t.ink,17,true);
         if (r->pid) button(g,{w-x-110,8,108,28},L"原生进程属性",Action::Properties, false,r->id);
-        const auto& u=f.loads.at(detail);
+        // A pointer may be over a sample from before this process started.
+        const auto* u=f.get(detail);
+        const Text threads=u ? std::to_wstring(u->threads)+L" 线程" : L"此时无样本";
         g.text({x,43,w-x*2,24},(r->pid?L"PID "+std::to_wstring(r->pid):std::to_wstring(r->children.size())+L" 个进程")+
-            L"  ·  "+std::to_wstring(u.threads)+L" 线程   "+r->description,t.muted);
+            L"  ·  "+threads+L"   "+r->description,t.muted);
         constexpr Column columns[]={Column::Cpu,Column::Gpu,Column::PrivateBytes,Column::Io};
         const Text labels[]={L"CPU",L"GPU",L"私有字节",L"I/O 速率"};
         int left=x;
@@ -544,7 +548,7 @@ void Panel::details(Canvas& g)
         plot(g,graph,{{t.plots[chosen],std::move(v),true}},high,point()-start,hoverPosition>=0);
         g.text({x,graph.bottom(),w-2*x,20},timeAt(start),t.faint,11);
         g.text({x,graph.bottom(),w-2*x,20},timeAt(history.cursor),t.faint,11,false,DT_RIGHT);
-        auto current=columnValue(detailColumn,u);
+        auto current=u?columnValue(detailColumn,*u):Missing;
         g.text({x+64,graph.bottom(),w-2*x-128,20},timeAt(point())+L"  "+(chosen<2?percent(current,2):bytes(current,chosen==3)),
             t.ink,12,true,DT_CENTER);
         // A process graph has no deeper view when clicked.

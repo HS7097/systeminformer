@@ -36,6 +36,9 @@ $SourceCommit | Set-Content -LiteralPath (Join-Path $stage 'SOURCE_COMMIT.txt') 
 # Use a fresh, portable profile, independent of an installed official copy.
 # Integer settings in System Informer are strings in hexadecimal.
 [ordered]@{
+    # The native loader iterates a fixed list, including omitted DLLs. Skip
+    # only these two; keep error reporting on for every shipped plugin.
+    DisabledPlugins = 'OnlineChecks.dll|Updater.dll'
     AllowOnlyOneInstance = '0'
     MainWindowClassName = 'SiMonitorDashboardHost'
     MainWindowSize = '@96|1250,860'

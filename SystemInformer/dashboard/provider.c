@@ -87,7 +87,12 @@ static VOID NTAPI PhpDashboardCapture(
     ULONG used = 0;
     SI_DASH_ROW* rows;
 
+    ULONGLONG timestamp = GetTickCount64();
+    BOOL diskAvailable = WindowsVersion >= WINDOWS_10_RS3 && !PhIsExecutingInWow64();
+
     UNREFERENCED_PARAMETER(Parameter);
+    if (!SiDashboardListening(Context, timestamp))
+        return;
     PhEnumProcessItems(&items, &count);
     rows = PhAllocate(sizeof(SI_DASH_ROW) * (count + 1));
 
@@ -119,13 +124,13 @@ static VOID NTAPI PhpDashboardCapture(
         row->DiskWrite = item->DiskCounters.BytesWritten;
         row->Received = item->NetworkCounters.BytesIn;
         row->Sent = item->NetworkCounters.BytesOut;
-        row->HasDisk = WindowsVersion >= WINDOWS_10_RS3 && !PhIsExecutingInWow64();
+        row->HasDisk = diskAvailable;
         row->HasNetwork = WindowsVersion >= WINDOWS_11_24H2 && item->QueryHandle != NULL;
     }
 
     SiDashboardPublish(Context, rows, used, PhCpuKernelUsage + PhCpuUserUsage,
         PhCpusKernelUsage, PhCpusUserUsage, PhSystemProcessorInformation.NumberOfProcessors,
-        GetTickCount64());
+        timestamp);
 
     PhFree(rows);
     PhDereferenceObjects(items, count);

@@ -42,6 +42,7 @@ extern "C" {
 #endif
 
 HWND WINAPI SiDashboardCreate(HWND parent, void** context, const SI_DASH_SETTINGS* settings);
+BOOL WINAPI SiDashboardListening(void* context, ULONGLONG timestamp);
 void WINAPI SiDashboardPublish(void* context, const SI_DASH_ROW* rows, ULONG count,
     FLOAT cpu, const FLOAT* kernel, const FLOAT* user, ULONG processors, ULONGLONG timestamp);
 void WINAPI SiDashboardActive(void* context, BOOL selected);

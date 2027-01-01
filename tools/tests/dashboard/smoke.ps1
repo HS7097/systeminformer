@@ -35,6 +35,24 @@ public static class WindowCheck
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr window, uint msg, UIntPtr wp, IntPtr lp, uint flags, uint ms, out UIntPtr result);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint msg, IntPtr wp, IntPtr lp);
 
+    public static string Summary(uint id)
+    {
+        int dialogs = 0, original = 0, dashboards = 0, hosts = 0;
+        EnumWindows((w,p) => {
+            uint owner;
+            GetWindowThreadProcessId(w, out owner);
+            if (owner != id) return true;
+            var name = new StringBuilder(128);
+            GetClassName(w,name,128);
+            if (name.ToString() == "#32770") dialogs++;
+            if (name.ToString() == "MainWindowClassName") original++;
+            if (name.ToString() == "SiMonitorDashboardHost") hosts++;
+            if (FindWindowEx(w,IntPtr.Zero,"SiMonitorDashboard",null) != IntPtr.Zero) dashboards++;
+            return true;
+        },IntPtr.Zero);
+        return $"portable hosts: {hosts}, stock: {original}, dialogs: {dialogs}, panels: {dashboards}";
+    }
+
     public static IntPtr Find(uint id)
     {
         IntPtr found = IntPtr.Zero;
@@ -75,7 +93,7 @@ try {
         $main = [WindowCheck]::Find($process.Id)
         if ([WindowCheck]::Ready($main)) { break }
     } while ([DateTime]::UtcNow -lt $until)
-    if (![WindowCheck]::Ready($main)) { throw "Dashboard did not receive a live frame. Found host: $($main -ne [IntPtr]::Zero)" }
+    if (![WindowCheck]::Ready($main)) { throw "Dashboard did not receive a live frame. $([WindowCheck]::Summary($process.Id))" }
     Start-Sleep -Seconds 3
     if ($process.HasExited -or ![WindowCheck]::Ready($main)) { throw 'Dashboard stopped responding' }
     if (![WindowCheck]::PostMessage($main,0x10,[IntPtr]::Zero,[IntPtr]::Zero)) { throw 'Close request failed' }

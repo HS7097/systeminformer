@@ -32,7 +32,9 @@ VOID PhAddDefaultSettings(
     PhpAddStringSetting(SETTING_DBGHELP_SEARCH_PATH, L"SRV*C:\\Symbols*https://msdl.microsoft.com/download/symbols");
     PhpAddIntegerSetting(SETTING_DBGHELP_UNDECORATE, L"1");
     PhpAddIntegerSetting(SETTING_DBGHELP_VERIFY_MICROSOFT_CHAIN, L"1");
-    PhpAddStringSetting(SETTING_DISABLED_PLUGINS, L"");
+    // The dashboard bundle omits the upstream updater and online scanner.
+    // Installed copies start without the portable settings file.
+    PhpAddStringSetting(SETTING_DISABLED_PLUGINS, L"OnlineChecks.dll|Updater.dll");
     PhpAddIntegerSetting(SETTING_ELEVATION_LEVEL, L"1"); // PromptElevateAction
     PhpAddIntegerSetting(SETTING_ENABLE_ADVANCED_OPTIONS, L"0");
     PhpAddIntegerSetting(SETTING_ENABLE_AVX_SUPPORT, L"0");
@@ -80,8 +82,8 @@ VOID PhAddDefaultSettings(
     PhpAddIntegerSetting(SETTING_ENABLE_SHUTDOWN_CRITICAL_MENU, L"0");
     PhpAddIntegerSetting(SETTING_ENABLE_SHUTDOWN_BOOT_MENU, L"1");
     PhpAddIntegerSetting(SETTING_ENABLE_SILENT_CRASH_NOTIFY, L"0");
-    PhpAddIntegerSetting(SETTING_ENABLE_THEME_SUPPORT, L"0");
-    PhpAddIntegerSetting(SETTING_THEME_MODE, L"0"); // PhThemeModeAutomatic
+    PhpAddIntegerSetting(SETTING_ENABLE_THEME_SUPPORT, L"1");
+    PhpAddIntegerSetting(SETTING_THEME_MODE, L"2"); // PhThemeModeDark
     PhpAddIntegerSetting(SETTING_ENABLE_THEME_ACRYLIC_SUPPORT, L"0");
     PhpAddIntegerSetting(SETTING_ENABLE_THEME_ACRYLIC_WINDOW_SUPPORT, L"0");
     PhpAddIntegerSetting(SETTING_ENABLE_THEME_ANIMATION, L"1");
@@ -157,10 +159,10 @@ VOID PhAddDefaultSettings(
     PhpAddIntegerPairSetting(SETTING_LOG_WINDOW_POSITION, L"0,0");
     PhpAddScalableIntegerPairSetting(SETTING_LOG_WINDOW_SIZE, L"@96|450,500");
     PhpAddIntegerSetting(SETTING_MAIN_WINDOW_ALWAYS_ON_TOP, L"0");
-    PhpAddStringSetting(SETTING_MAIN_WINDOW_CLASS_NAME, L"MainWindowClassName");
+    PhpAddStringSetting(SETTING_MAIN_WINDOW_CLASS_NAME, L"SiMonitorDashboardHost");
     PhpAddIntegerSetting(SETTING_MAIN_WINDOW_OPACITY, L"0"); // means 100%
     PhpAddIntegerPairSetting(SETTING_MAIN_WINDOW_POSITION, L"100,100");
-    PhpAddScalableIntegerPairSetting(SETTING_MAIN_WINDOW_SIZE, L"@96|800,600");
+    PhpAddScalableIntegerPairSetting(SETTING_MAIN_WINDOW_SIZE, L"@96|1250,860");
     PhpAddIntegerSetting(SETTING_MAIN_WINDOW_STATE, L"1");
     PhpAddStringSetting(SETTING_MAIN_WINDOW_TAB_LAYOUT, L"");
     PhpAddIntegerSetting(SETTING_MAIN_WINDOW_TAB_RESTORE_ENABLED, L"0");
@@ -281,9 +283,9 @@ VOID PhAddDefaultSettings(
     PhpAddScalableIntegerPairSetting(SETTING_SYSINFO_WINDOW_SIZE, L"@96|900,590");
     PhpAddIntegerSetting(SETTING_SYSINFO_WINDOW_STATE, L"1");
     PhpAddIntegerSetting(SETTING_TASKMGR_WINDOW_STATE, L"0");
-    PhpAddIntegerSetting(SETTING_THEME_WINDOW_FOREGROUND_COLOR, L"1c1c1c"); // RGB(28, 28, 28)
-    PhpAddIntegerSetting(SETTING_THEME_WINDOW_BACKGROUND_COLOR, L"2b2b2b"); // RGB(43, 43, 43)
-    PhpAddIntegerSetting(SETTING_THEME_WINDOW_BACKGROUND2_COLOR, L"414141"); // RGB(65, 65, 65)
+    PhpAddIntegerSetting(SETTING_THEME_WINDOW_FOREGROUND_COLOR, L"0");
+    PhpAddIntegerSetting(SETTING_THEME_WINDOW_BACKGROUND_COLOR, L"0");
+    PhpAddIntegerSetting(SETTING_THEME_WINDOW_BACKGROUND2_COLOR, L"0");
     PhpAddIntegerSetting(SETTING_THEME_WINDOW_HIGHLIGHT_COLOR, L"808080"); // RGB(128, 128, 128)
     PhpAddIntegerSetting(SETTING_THEME_WINDOW_HIGHLIGHT2_COLOR, L"8f8f8f"); // RGB(143, 143, 143)
     PhpAddIntegerSetting(SETTING_THEME_WINDOW_TEXT_COLOR, L"ffffff"); // RGB(255, 255, 255)

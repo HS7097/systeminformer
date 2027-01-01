@@ -4,7 +4,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)] [string] $Bundle,
-    [Parameter(Mandatory)] [string] $SourceCommit
+    [Parameter(Mandatory)] [string] $SourceCommit,
+    [switch] $Installed
 )
 $ErrorActionPreference = 'Stop'
 $zip = Join-Path $Bundle "systeminformer-zh-x64-$SourceCommit.zip"
@@ -12,11 +13,22 @@ $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant
 if ((Get-Content -LiteralPath "$zip.sha256" -Raw).Trim() -cne "$hash  $([IO.Path]::GetFileName($zip))") {
     throw 'Archive checksum mismatch'
 }
-$test = Join-Path $env:RUNNER_TEMP 'desktop-smoke'
+$mode = if ($Installed) { 'installed' } else { 'portable' }
+$test = Join-Path $env:RUNNER_TEMP "desktop-smoke-$mode"
 Expand-Archive -LiteralPath $zip -DestinationPath $test
 $directory = Join-Path $test 'SystemInformer-zh-x64'
 if ((Get-Content -LiteralPath (Join-Path $directory 'SOURCE_COMMIT.txt') -Raw).Trim() -cne $SourceCommit) {
     throw 'Unexpected commit in archive'
+}
+$settingsPath = Join-Path $directory 'SystemInformer.exe.settings.json'
+if ($Installed) {
+    # A Program Files installation has no writable profile alongside the EXE.
+    Rename-Item -LiteralPath $settingsPath -NewName 'portable-template.json'
+    $settingsPath = Join-Path $env:APPDATA 'SystemInformer-ZH\settings.json'
+    $official = Join-Path $env:APPDATA 'SystemInformer\settings.json'
+    if ((Test-Path -LiteralPath $settingsPath) -or (Test-Path -LiteralPath $official)) {
+        throw 'The installation check needs a clean runner profile.'
+    }
 }
 
 Add-Type -TypeDefinition @'
@@ -100,9 +112,12 @@ try {
     if (![WindowCheck]::PostMessage($main,0x10,[IntPtr]::Zero,[IntPtr]::Zero)) { throw 'Close request failed' }
     if (!$process.WaitForExit(20000)) { throw 'Timed out waiting for normal shutdown' }
     if ($process.ExitCode -ne 0) { throw "Unexpected exit code: $($process.ExitCode)" }
-    $settings = Get-Content -Raw -LiteralPath (Join-Path $directory 'SystemInformer.exe.settings.json') | ConvertFrom-Json
-    if (!$settings.PSObject.Properties['DashboardSplit']) { throw 'Did not save the portable dashboard preferences' }
-    Write-Host 'Portable profile, default page, live sample, responsive UI and clean exit verified.'
+    $settings = Get-Content -Raw -LiteralPath $settingsPath | ConvertFrom-Json
+    if (!$settings.PSObject.Properties['DashboardSplit']) { throw 'Did not save dashboard preferences' }
+    if ($Installed -and ((Test-Path -LiteralPath $official) -or $settings.AllowOnlyOneInstance -ne '1')) {
+        throw 'The installed profile was not isolated or single-instance.'
+    }
+    Write-Host "Verified $mode profile, default page, live sample, responsive UI and clean exit."
 }
 finally {
     if (!$process.HasExited) { $process.Kill() }

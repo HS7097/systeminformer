@@ -78,6 +78,10 @@ jobs:
         shell: pwsh
         run: .\tools\tests\dashboard\smoke.ps1 -SourceCommit $env:GITHUB_SHA -Bundle "$env:RUNNER_TEMP\bundle"
 
+      - name: Verify first launch with an isolated installed profile
+        shell: pwsh
+        run: .\tools\tests\dashboard\smoke.ps1 -Installed -SourceCommit $env:GITHUB_SHA -Bundle "$env:RUNNER_TEMP\bundle"
+
       - name: Store the verified Windows bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

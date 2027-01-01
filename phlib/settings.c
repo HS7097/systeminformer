@@ -1283,7 +1283,7 @@ NTSTATUS PhLoadSettingsKey(
     VOID
     )
 {
-    static CONST PH_STRINGREF keyName = PH_STRINGREF_INIT(L"Software\\SystemInformer");
+    static CONST PH_STRINGREF keyName = PH_STRINGREF_INIT(L"Software\\SystemInformer-ZH");
     NTSTATUS status;
     HANDLE keyHandle;
 
@@ -1318,7 +1318,7 @@ NTSTATUS PhSaveSettingsKey(
     VOID
     )
 {
-    static CONST PH_STRINGREF keyName = PH_STRINGREF_INIT(L"Software\\SystemInformer");
+    static CONST PH_STRINGREF keyName = PH_STRINGREF_INIT(L"Software\\SystemInformer-ZH");
     NTSTATUS status;
     HANDLE keyHandle;
 
@@ -2178,7 +2178,7 @@ static ULONG PhpDiscoverSettingsStores(
             if (BasePath)
                 continue;
 
-            static CONST PH_STRINGREF keyName = PH_STRINGREF_INIT(L"Software\\SystemInformer");
+            static CONST PH_STRINGREF keyName = PH_STRINGREF_INIT(L"Software\\SystemInformer-ZH");
             HANDLE keyHandle;
 
             if (NT_SUCCESS(PhOpenKey(

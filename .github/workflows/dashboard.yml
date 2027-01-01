@@ -15,6 +15,19 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  model:
+    name: Dashboard model
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Test data, geometry and aggregation
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie tools/tests/dashboard/model.cpp -o "$RUNNER_TEMP/dashboard-tests"
+          UBSAN_OPTIONS=halt_on_error=1 "$RUNNER_TEMP/dashboard-tests"
+
   windows:
     name: Windows x64 / Release
     runs-on: windows-latest

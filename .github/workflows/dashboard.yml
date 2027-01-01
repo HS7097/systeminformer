@@ -70,12 +70,20 @@ jobs:
         shell: cmd
         run: build\build_cmake.cmd Ninja Release msvc-amd64 build
 
-      - name: Verify x64 output
+      - name: Package an isolated portable profile
         shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $bin = 'bin-cmake\Release64'
-          foreach ($file in 'SystemInformer.exe', 'plugins\ExtendedTools.dll') {
-            $item = Get-Item -LiteralPath (Join-Path $bin $file)
-            if ($item.Length -eq 0) { throw "Empty output: $file" }
-          }
+        run: .\build\dashboard-package.ps1 -SourceCommit $env:GITHUB_SHA -Output "$env:RUNNER_TEMP\bundle"
+
+      - name: Launch and check the exact Windows bundle
+        shell: pwsh
+        run: .\tools\tests\dashboard\smoke.ps1 -SourceCommit $env:GITHUB_SHA -Bundle "$env:RUNNER_TEMP\bundle"
+
+      - name: Store the verified Windows bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: systeminformer-zh-x64-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/bundle/*.zip
+            ${{ runner.temp }}/bundle/*.zip.sha256
+          if-no-files-found: error
+          retention-days: 30

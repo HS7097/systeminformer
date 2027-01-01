@@ -1,0 +1,91 @@
+# SPDX-License-Identifier: MIT
+# Verify the exact zip on a private runner desktop. No screenshots, process
+# names, tool output or runner settings are added to the upload.
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)] [string] $Bundle,
+    [Parameter(Mandatory)] [string] $SourceCommit
+)
+$ErrorActionPreference = 'Stop'
+$zip = Join-Path $Bundle "systeminformer-zh-x64-$SourceCommit.zip"
+$hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+if ((Get-Content -LiteralPath "$zip.sha256" -Raw).Trim() -cne "$hash  $([IO.Path]::GetFileName($zip))") {
+    throw 'Archive checksum mismatch'
+}
+$test = Join-Path $env:RUNNER_TEMP 'desktop-smoke'
+Expand-Archive -LiteralPath $zip -DestinationPath $test
+$directory = Join-Path $test 'SystemInformer-zh-x64'
+if ((Get-Content -LiteralPath (Join-Path $directory 'SOURCE_COMMIT.txt') -Raw).Trim() -cne $SourceCommit) {
+    throw 'Unexpected commit in archive'
+}
+
+Add-Type -TypeDefinition @'
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+public static class WindowCheck
+{
+    public delegate bool Visit(IntPtr window, IntPtr context);
+    [DllImport("user32.dll")] static extern bool EnumWindows(Visit visit, IntPtr context);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder name, int max);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
+    [DllImport("user32.dll")] static extern IntPtr GetDlgItem(IntPtr parent, int id);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder text, int max);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr window, uint msg, UIntPtr wp, IntPtr lp, uint flags, uint ms, out UIntPtr result);
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint msg, IntPtr wp, IntPtr lp);
+
+    public static IntPtr Find(uint id)
+    {
+        IntPtr found = IntPtr.Zero;
+        EnumWindows((w,p) => {
+            uint owner;
+            GetWindowThreadProcessId(w, out owner);
+            if (owner != id) return true;
+            var cls = new StringBuilder(128);
+            GetClassName(w,cls,128);
+            if (cls.ToString() != "SiMonitorDashboardHost") return true;
+            found = w;
+            return false;
+        },IntPtr.Zero);
+        return found;
+    }
+
+    public static bool Ready(IntPtr parent)
+    {
+        if (parent == IntPtr.Zero) return false;
+        var page = FindWindowEx(parent,IntPtr.Zero,"SiMonitorDashboard",null);
+        if (page == IntPtr.Zero || GetDlgItem(page,1) == IntPtr.Zero) return false;
+        UIntPtr unused;
+        if (SendMessageTimeout(page,0,UIntPtr.Zero,IntPtr.Zero,2,1000,out unused) == IntPtr.Zero) return false;
+        var caption = new StringBuilder(128);
+        GetWindowText(page,caption,128);
+        return caption.ToString().Contains("CPU");
+    }
+}
+'@
+
+$process = Start-Process -FilePath (Join-Path $directory 'SystemInformer.exe') -ArgumentList '-newinstance','-nokph' -WorkingDirectory $directory -PassThru -WindowStyle Hidden
+$main = [IntPtr]::Zero
+try {
+    $until = [DateTime]::UtcNow.AddSeconds(50)
+    do {
+        Start-Sleep -Milliseconds 400
+        if ($process.HasExited) { throw "Early exit: $($process.ExitCode)" }
+        $main = [WindowCheck]::Find($process.Id)
+        if ([WindowCheck]::Ready($main)) { break }
+    } while ([DateTime]::UtcNow -lt $until)
+    if (![WindowCheck]::Ready($main)) { throw "Dashboard did not receive a live frame. Found host: $($main -ne [IntPtr]::Zero)" }
+    Start-Sleep -Seconds 3
+    if ($process.HasExited -or ![WindowCheck]::Ready($main)) { throw 'Dashboard stopped responding' }
+    if (![WindowCheck]::PostMessage($main,0x10,[IntPtr]::Zero,[IntPtr]::Zero)) { throw 'Close request failed' }
+    if (!$process.WaitForExit(20000)) { throw 'Timed out waiting for normal shutdown' }
+    if ($process.ExitCode -ne 0) { throw "Unexpected exit code: $($process.ExitCode)" }
+    $settings = Get-Content -Raw -LiteralPath (Join-Path $directory 'SystemInformer.exe.settings.json') | ConvertFrom-Json
+    if (!$settings.PSObject.Properties['DashboardSplit']) { throw 'Did not save the portable dashboard preferences' }
+    Write-Host 'Portable profile, default page, live sample, responsive UI and clean exit verified.'
+}
+finally {
+    if (!$process.HasExited) { $process.Kill() }
+    $process.Dispose()
+}

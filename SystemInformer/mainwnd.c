@@ -335,7 +335,6 @@ PPH_STRING PhMwpInitializeWindowTitle(
     )
 {
     PH_STRING_BUILDER stringBuilder;
-    PPH_STRING currentUserName;
 
     if (!PhEnableWindowText)
     {
@@ -346,13 +345,7 @@ PPH_STRING PhMwpInitializeWindowTitle(
     PhInitializeStringBuilder(&stringBuilder, 100);
     PhAppendStringBuilder2(&stringBuilder, PhApplicationName);
 
-    if (currentUserName = PhGetSidFullName(PhGetOwnTokenAttributes().TokenSid, TRUE, NULL))
-    {
-        PhAppendStringBuilder2(&stringBuilder, L" [");
-        PhAppendStringBuilder(&stringBuilder, &currentUserName->sr);
-        PhAppendCharStringBuilder(&stringBuilder, L']');
-        PhDereferenceObject(currentUserName);
-    }
+    PhAppendStringBuilder2(&stringBuilder, L" · 中文分屏版");
 
     switch (PhMainWndKph.Level)
     {

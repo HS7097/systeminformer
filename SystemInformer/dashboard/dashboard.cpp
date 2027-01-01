@@ -98,7 +98,10 @@ void Panel::update()
     auto sample = stream.take();
     if (!paused && active && sample)
     {
+        const bool firstFrame = history.frames.empty();
         history.push(std::move(*sample));
+        if (firstFrame)
+            SetWindowTextW(hwnd, L"监控面板 · 应用、CPU、显卡、内存、磁盘、网络与功耗");
         auto& current = history.frames.back();
         if (drive != AllDisks && !current.system.drive(drive)) drive = AllDisks;
         if (selectedCore >= 0 && static_cast<size_t>(selectedCore) >= current.system.cores.size())

@@ -1,3 +1,13 @@
+# System Informer · 中文分屏版
+
+**应用分组和逐进程列表在上，六组实时硬件曲线在下。** 原生 Windows 界面，支持 OLED 纯黑、拖动分隔条、分核频率、显存、多应用叠加和历史回看。
+
+[中文说明与操作](docs/dashboard.zh-CN.md) · [远端 Windows 构建流程](.github/workflows/dashboard.yml)
+
+这是以 v4.0.26241.138 为基线的独立社区分支。点击本仓库的 **Actions → Chinese dashboard**，从最新通过的运行中下载 Windows x64 便携包及 SHA-256。下文保留上游项目说明，其下载链接指向官方原版。
+
+---
+
 <p align="center">
     <a href="https://systeminformer.com">
         <img src="https://github.com/winsiderss/systeminformer/raw/master/SystemInformer/resources/systeminformer-128x128.png"/>

@@ -62,7 +62,7 @@ static Capture fixture(int step, Millis start)
         p.load.vram=i<6?s.vram*.1:0;
         p.load.threads=4;
         p.counters.diskValid=p.counters.netValid=true;
-        p.counters.read=p.counters.diskRead=uint64_t(step)*(i<6?MiB:1024);
+        p.counters.read=p.counters.diskRead=uint64_t(step)*(i<6?1048576u:1024u);
         p.counters.receive=uint64_t(step)*(i<6?256000:16);
         if (i<6) for (unsigned j=0;j<16;j++) f.attribution[p.pid].cores[j]=s.cores[j].busy*.08;
         f.processes.push_back(std::move(p));

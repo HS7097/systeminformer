@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "../../../SystemInformer/dashboard/model.hpp"
+#include "../../../SystemInformer/dashboard/palette.hpp"
+#include "../../../SystemInformer/dashboard/readings.hpp"
 #include <cassert>
 #include <iostream>
 
@@ -80,6 +82,12 @@ static void replay()
     assert(h.rows[0].id != child && !h.frames.back().get(child));
     assert(!known(h.frames.back().get(h.rows[0].id)->io));
     assert(h.frames.front().get(child)->cpu == 12);
+    h.select(0);
+    assert(h.find(child) && h.find(child)->created == 100);
+    assert(h.find(group)->children.size() == 2);
+    h.select(2);
+    assert(!h.find(child));
+    assert(h.find(group)->children.size() == 2);
     assert(!known(rate(1, 10, 1000)));
     for (int i = 0; i < 150; i++)
     {
@@ -94,8 +102,46 @@ static void replay()
     assert(h.frames.size() == 1 && !known(h.frames.back().get(group)->io));
 }
 
+static void sensors()
+{
+    auto values = parseCsv(L"Time,\"CPU, package|CPU 封装功率 [W]\",GPU 功率 [W],Core 3 频率 (perf #4) [MHz],显存频率 [MHz]",
+        L"12:30:00,48.1,70.4,4182.0,1783.0");
+    assert(values.cpuWatts == 48.1 && values.gpuWatts == 70.4);
+    assert(values.clocks.at(3) == 4182 && values.vramMHz == 1783);
+    auto regional = parseCsv(L"Time;CPU Package Power [W];GPU Temperature [C]", L"07:28;34,2;60,1");
+    assert(regional.cpuWatts == 34.2 && regional.gpuTemp == 60.1);
+    assert(!parseCsv(L"Time;CPU PPT [W]",L"07:28;bad").any());
+    assert(!parseCsv(L"Time;CPU PPT [W]",L"07:28;\"12").any());
+    Tick unknown;
+    unknown.system.cpuWatts = 0;
+    assert(!known(unknown.total({Chart::Power})));
+    assert(!known(unknown.total({Chart::Memory})));
+    assert(!known(unknown.total({Chart::Cpu, 10})));
+    assert(!known(unknown.application(5,{Chart::Disk})));
+}
+
+static void colors()
+{
+    Histogram icon;
+    for (int i = 0; i < 80; i++)
+    {
+        icon.add({255,255,255},0);
+        icon.add({90,160,247},1);
+    }
+    for (int i = 0; i < 15; i++) icon.add({241,98,58},1);
+    auto colors = icon.palette();
+    assert(colors.size() == 2);
+    const auto first = seriesColor(colors,{},false);
+    const auto other = seriesColor(colors,{first},false);
+    assert(first.b > first.r && other.r > other.b);
+    assert((brightness(first)+.05)/.05 >= 4.5);
+    assert(1.05/(brightness(seriesColor(colors,{},true))+.05) >= 4.5);
+}
+
 int main()
 {
+    sensors();
+    colors();
     replay();
     std::cout << "Grouping, rates, attribution, filtering, PID reuse, history: pass\n";
 }

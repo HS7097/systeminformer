@@ -4,6 +4,9 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#ifndef UNICODE
+#define UNICODE
+#endif
 #include <stdexcept>
 #include "canvas.hpp"
 #include "host.h"

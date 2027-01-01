@@ -28,6 +28,25 @@ jobs:
           g++ -std=c++17 -Wall -Wextra -Werror -pedantic -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie tools/tests/dashboard/model.cpp -o "$RUNNER_TEMP/dashboard-tests"
           UBSAN_OPTIONS=halt_on_error=1 "$RUNNER_TEMP/dashboard-tests"
 
+  native:
+    name: Native window tests
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Render and exercise the dashboard with synthetic data
+        shell: cmd
+        run: tools\tests\dashboard\ci.cmd
+      - name: Save synthetic renders for review
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dashboard-ui-${{ github.sha }}
+          path: ${{ runner.temp }}/dashboard-ui/*.png
+          if-no-files-found: error
+          retention-days: 7
+
   windows:
     name: Windows x64 / Release
     runs-on: windows-latest

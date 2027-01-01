@@ -1,0 +1,229 @@
+// SPDX-License-Identifier: MIT
+// Hidden native test host. Only generated fixtures are rendered to images.
+#include "../../../SystemInformer/dashboard/panel.hpp"
+#include <cassert>
+#include <iostream>
+#include <stdexcept>
+
+using namespace dashboard;
+
+extern "C" HICON WINAPI SiDashboardIcon(ULONG)
+{
+    return CopyIcon(LoadIconW(nullptr,IDI_APPLICATION));
+}
+extern "C" BOOL WINAPI SiDashboardProperties(DWORD, ULONG64) { return FALSE; }
+extern "C" void WINAPI SiDashboardThreads(void*,SI_DASH_THREAD_CALLBACK) {}
+
+static Capture fixture(int step, Millis start)
+{
+    Capture f;
+    f.time=start+1000ull*step;
+    auto& s=f.system;
+    const double angle=step*.24;
+    s.cpu=37+14*std::sin(angle)+8*std::cos(2.3*angle);
+    s.gpu=29+11*std::sin(1.6*angle)+7*std::cos(3.1*angle);
+    s.ramTotal=32768*MiB;
+    s.ram=(15000+step*30+300*std::sin(angle))*MiB;
+    s.vramTotal=8192*MiB;
+    s.vram=(3800+850*std::cos(angle))*MiB;
+    s.cpuMHz=4030+320*std::cos(angle);
+    s.gpuMHz=1890+122*std::sin(angle);
+    s.memoryMHz=1800+35*std::cos(angle);
+    s.cpuTemp=55+8*std::sin(angle);
+    s.gpuTemp=47+4*std::cos(angle);
+    s.cpuWatts=37+s.cpu;
+    s.gpuWatts=55+1.8*s.gpu;
+    s.cpuName=L"测试处理器";
+    s.gpuName=L"测试显示适配器";
+    s.download=(1+std::abs(3*std::sin(angle)))*MiB;
+    s.upload=(2+std::cos(1.7*angle))*MiB;
+    s.disks={{AllDisks,L"全部磁盘",(20+6*std::sin(angle))*MiB,(12+7*std::cos(angle))*MiB,50},
+        {0,L"磁盘 0",10*MiB,5*MiB,35}};
+    for (int i=0;i<16;++i)
+    {
+        const auto usage=std::clamp(s.cpu+21*std::sin(i+angle),1.,97.);
+        s.cores.push_back({usage,s.cpuMHz+13*i,{usage-1,usage+1}});
+    }
+    for (int i=0;i<1000;++i)
+    {
+        Process p;
+        p.pid=100+i;
+        p.created=100+i;
+        p.name=i<4?L"Editor.exe":i<6?L"Render.exe":L"Worker"+std::to_wstring(i/3)+L".exe";
+        p.product=i<4?L"文档编辑器":i<6?L"渲染器":L"";
+        p.company=L"Demo";
+        p.description=L"演示进程";
+        p.path=L"\\Volume\\Programs\\"+p.name;
+        p.icon=1+i%4;
+        p.load.cpu=i<4?s.cpu*.08:i<6?s.cpu*.22:0.016;
+        p.load.gpu=i<4?s.gpu*.06:i<6?s.gpu*.30:0.;
+        p.load.resident=(i<6?516.:3.)*MiB;
+        p.load.commit=(i<6?800.:4.)*MiB;
+        p.load.vram=i<6?s.vram*.1:0;
+        p.load.threads=4;
+        p.counters.diskValid=p.counters.netValid=true;
+        p.counters.read=p.counters.diskRead=uint64_t(step)*(i<6?MiB:1024);
+        p.counters.receive=uint64_t(step)*(i<6?256000:16);
+        if (i<6) for (unsigned j=0;j<16;j++) f.attribution[p.pid].cores[j]=s.cores[j].busy*.08;
+        f.processes.push_back(std::move(p));
+    }
+    return f;
+}
+
+struct Surface
+{
+    HDC dc;
+    HBITMAP image;
+    HGDIOBJ original;
+    int width, height;
+
+    Surface(HWND hwnd,int w,int h) : width(w), height(h)
+    {
+        SetWindowPos(hwnd,nullptr,0,0,w,h,SWP_NOZORDER|SWP_NOACTIVATE);
+        HDC screen=GetDC(hwnd);
+        dc=CreateCompatibleDC(screen);
+        image=CreateCompatibleBitmap(screen,w,h);
+        ReleaseDC(hwnd,screen);
+        if (!dc || !image) throw std::runtime_error("No drawing surface");
+        original=SelectObject(dc,image);
+    }
+
+    void render(Panel& panel)
+    {
+        SendMessageW(panel.hwnd,WM_PRINTCLIENT,reinterpret_cast<WPARAM>(dc),PRF_CLIENT);
+        if (panel.runtimeError || panel.hits.size()<5)
+            throw std::runtime_error("No interactive panel");
+    }
+    void save(PCWSTR filename)
+    {
+        const CLSID png={0x557cf406,0x1a04,0x11d3,{0x9a,0x73,0,0,0xf8,0x1e,0xf3,0x2e}};
+        SelectObject(dc,original);
+        {
+            Gdiplus::Bitmap screenshot(image,nullptr);
+            if (screenshot.Save(filename,&png)!=Gdiplus::Ok)
+                throw std::runtime_error("PNG write failed");
+        }
+        SelectObject(dc,image);
+    }
+    ~Surface()
+    {
+        SelectObject(dc,original);DeleteObject(image);DeleteDC(dc);
+    }
+};
+
+int main()
+{
+    INITCOMMONCONTROLSEX controls{sizeof(controls),ICC_STANDARD_CLASSES};
+    InitCommonControlsEx(&controls);
+    HWND parent=CreateWindowExW(0,L"STATIC",L"Test",WS_OVERLAPPEDWINDOW,
+        0,0,1600,950,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
+    if (!parent) return 1;
+    SI_DASH_SETTINGS settings{50,0,60,0,255};
+    void* instance=nullptr;
+    HWND child=SiDashboardCreate(parent,&instance,&settings);
+    if (!child || !instance) return 2;
+    auto& panel=*static_cast<Panel*>(instance);
+    const auto start=GetTickCount64();
+    for (int i=0;i<121;++i) panel.history.push(fixture(i,start));
+    panel.reload();
+    Surface s(child,1380,960);
+    s.render(panel);
+    assert(panel.grouped && panel.visible.size()>300 && panel.visible.size()<500);
+    assert(panel.area.divider*2+8==panel.area.bottom);
+    auto find=[&](Action action,int data=-1) {
+        for (auto& item:panel.hits)
+            if (item.action==action && (data<0 || item.data==data)) return item;
+        throw std::runtime_error("Missing action "+std::to_string(static_cast<int>(action)));
+    };
+    auto click=[&](Hit h) {
+        int x=MulDiv(h.r.midX(),panel.dpi,96);
+        int y=MulDiv(h.r.midY(),panel.dpi,96);
+        SendMessageW(child,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(x,y));
+        SendMessageW(child,WM_LBUTTONUP,0,MAKELPARAM(x,y));
+        s.render(panel);
+    };
+    const auto initial=panel.visible.size();
+    click(find(Action::Expand));
+    assert(panel.visible.size()>initial);
+    click(find(Action::Expand));
+    assert(panel.visible.size()==initial);
+    click(find(Action::Compare));
+    click(find(Action::Row));
+    auto first=panel.layers.at(0).id;
+    for (auto item:panel.hits)
+    {
+        if (item.action==Action::Row && item.id!=first)
+        {
+            click(item);break;
+        }
+    }
+    click(find(Action::Compare));
+    assert(panel.layers.size()==2);
+    assert(!(panel.layers[0].dark==panel.layers[1].dark));
+    assert(GetPixel(s.dc,1,1)==RGB(0,0,0));
+    s.save(L"overview.png");
+    click(find(Action::Processes));
+    assert(panel.visible.size()==1000);
+    SetWindowTextW(panel.search,L"Editor");
+    s.render(panel);
+    assert(panel.visible.size()==4);
+    SetWindowTextW(panel.search,L"");
+    s.render(panel);
+    click(find(Action::Group));
+    click(find(Action::Cores,CoreGrid));
+    assert(panel.selectedCore==CoreGrid);
+    click(find(Action::SelectCore,3));
+    assert(panel.expandedChart==int(Chart::Cpu));
+    s.save(L"cores.png");
+    click(find(Action::SelectCore,7));
+    assert(panel.selectedCore==7);
+    click(find(Action::Close));
+    click(find(Action::Vram,1));
+    assert(panel.memory);
+    click(find(Action::Theme));
+    assert(panel.light());
+    s.save(L"light.png");
+
+    auto h=find(Action::Plot,int(Chart::Gpu));
+    panel.move(h.r.midX(),h.r.midY());
+    auto point=panel.point();
+    assert(point<panel.history.cursor);
+    auto hovered=panel.history.frames[point].time;
+    panel.history.push(fixture(121,start));
+    panel.reload();
+    s.render(panel);
+    assert(!panel.paused && panel.history.frames[panel.point()].time>hovered);
+    panel.key(VK_SPACE);
+    assert(panel.paused);
+    panel.key(VK_LEFT);
+    assert(panel.history.cursor+2==panel.history.frames.size());
+    panel.key(VK_SPACE);
+    assert(!panel.paused && panel.history.cursor+1==panel.history.frames.size());
+
+    auto divider=find(Action::Divider);
+    panel.act(divider,divider.r.x,divider.r.y);
+    panel.move(10,268);
+    SendMessageW(child,WM_LBUTTONUP,0,MAKELPARAM(10,268));
+    assert(panel.prefs.Split<40);
+    panel.act({{},Action::Reset},0,0);
+    assert(panel.prefs.Split==50);
+
+    DWORD objects=GetGuiResources(GetCurrentProcess(),GR_GDIOBJECTS);
+    for (int i=0;i<50;i++)
+    {
+        panel.scroll=i*5;
+        s.render(panel);
+    }
+    DWORD after=GetGuiResources(GetCurrentProcess(),GR_GDIOBJECTS);
+    std::cout<<"1000 processes, 121 samples; GDI: "<<objects<<" -> "<<after<<std::endl;
+    assert(after<=objects+8);
+    for (auto [w,hgt]:{std::pair{800,600},std::pair{1024,720},std::pair{1920,1040}})
+    {
+        Surface sizes(child,w,hgt);
+        sizes.render(panel);
+        assert(find(Action::Chart,int(Chart::Power)).r.bottom()<=panel.area.bottom);
+    }
+    SiDashboardDestroy(instance);
+    DestroyWindow(parent);
+    std::cout<<"Native UI, overlays, scale, timeline and handle checks passed"<<std::endl;
+}

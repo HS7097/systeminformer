@@ -18,6 +18,8 @@ static Capture fixture(int step, Millis start)
 {
     Capture f;
     f.time=start+1000ull*step;
+    static const auto epoch = std::chrono::system_clock::now() - std::chrono::seconds(121);
+    f.wallClock = epoch + std::chrono::seconds(step);
     auto& s=f.system;
     const double angle=step*.24;
     s.cpu=37+14*std::sin(angle)+8*std::cos(2.3*angle);
@@ -130,6 +132,8 @@ static int testWindow()
     s.render(panel);
     assert(panel.grouped && panel.visible.size()>300 && panel.visible.size()<500);
     assert(panel.area.divider*2+8==panel.area.bottom);
+    assert(panel.timeAt(panel.first()) != panel.timeAt(panel.history.cursor));
+    assert(panel.timeAt(panel.first()).size() == 8);
     auto find=[&](Action action,int data=INT_MIN) {
         for (auto& item:panel.hits)
             if (item.action==action && (data==INT_MIN || item.data==data)) return item;

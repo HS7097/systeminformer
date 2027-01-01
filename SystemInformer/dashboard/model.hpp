@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <chrono>
 #include <cstdint>
 #include <cwctype>
 #include <deque>
@@ -129,6 +130,7 @@ struct Attribution
 struct Capture
 {
     Millis time = 0;
+    std::chrono::system_clock::time_point wallClock = std::chrono::system_clock::now();
     Machine system;
     std::vector<Process> processes;
     std::vector<double> logical;
@@ -159,6 +161,7 @@ struct View
 struct Tick
 {
     Millis time = 0;
+    std::chrono::system_clock::time_point wallClock;
     Machine system;
     std::unordered_map<Id, Usage> loads;
     // Links are cheap to retain; names and descriptions are interned once per lifetime.
@@ -304,6 +307,7 @@ public:
         const size_t count = sample.processes.size();
         Tick tick;
         tick.time = now;
+        tick.wallClock = sample.wallClock;
         tick.system = std::move(sample.system);
         tick.diskSampled = sample.diskSampled;
         std::unordered_map<Id, Counters> next;

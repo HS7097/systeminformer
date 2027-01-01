@@ -130,7 +130,9 @@ void Panel::resizeSearch()
         int left = area.width >= 850 ? 267 : 215;
         int available = area.width - left - (area.width >= 850 ? 383 : 105);
         int width = std::clamp(available, 106, 440);
-        MoveWindow(search, px(left + 8), px(12), px(width - 14), px(23), TRUE);
+        int icon = width>=176 ? 40 : 7;
+        int shortcut = width>=232 ? 60 : 6;
+        MoveWindow(search, px(left + icon), px(12), px(width-icon-shortcut), px(23), TRUE);
         SendMessageW(search, WM_SETFONT, reinterpret_cast<WPARAM>(fonts.get(px(14),false)), TRUE);
     }
     ShowWindow(search, display ? SW_SHOWNOACTIVATE : SW_HIDE);
@@ -506,7 +508,7 @@ LRESULT Panel::message(UINT msg, WPARAM wp, LPARAM lp)
             hwnd,reinterpret_cast<HMENU>(1),GetModuleHandleW(nullptr),nullptr);
         if (!search || !SetWindowSubclass(search,searchProc,1,reinterpret_cast<DWORD_PTR>(this))) return -1;
         SendMessageW(search,EM_SETLIMITTEXT,256,0);
-        SendMessageW(search,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(L"搜索名称、PID 或描述    Ctrl+K"));
+        SendMessageW(search,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(L"名称、PID 或说明"));
         setLight(light());
         resize();
         return 0;

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "panel.hpp"
 #include <stdexcept>
+#include <ctime>
+#include <cwchar>
 
 namespace dashboard
 {
@@ -155,6 +157,13 @@ void Panel::toolbar(Canvas& g)
         int left=w>=850?267:215;
         int width=std::clamp(w-left-(w>=850?383:105),106,440);
         g.box({left,7,width,32},t.soft,t.line);
+        if (width>=176) g.text({left+7,7,30,32},L"搜索",t.muted,12,false,DT_CENTER);
+        if (width>=232)
+        {
+            Rect shortcut{left+width-55,13,47,20};
+            g.box(shortcut,t.paper,t.line,4);
+            g.text(shortcut,L"Ctrl+K",t.muted,11,false,DT_CENTER);
+        }
     }
     int right=w-area.margin;
     auto tool=[&](Text label,int width,Action action,bool on=false) {
@@ -375,23 +384,14 @@ void Panel::compareBar(Canvas& g)
 Text Panel::timeAt(size_t offset, bool withDate) const
 {
     if (history.frames.empty()) return L"";
-    FILETIME now{};
-    GetSystemTimeAsFileTime(&now);
-    ULARGE_INTEGER absolute;
-    absolute.LowPart=now.dwLowDateTime;
-    absolute.HighPart=now.dwHighDateTime;
-    ULONGLONG tick=GetTickCount64();
-    const auto& f=history.frames[offset];
-    if (tick>=f.time) absolute.QuadPart-=(tick-f.time)*10000;
-    FILETIME utc{absolute.LowPart,absolute.HighPart}, local{};
-    SYSTEMTIME t{};
-    FileTimeToLocalFileTime(&utc,&local);
-    FileTimeToSystemTime(&local,&t);
-    wchar_t label[48];
-    if (withDate)
-        swprintf_s(label,L"%04u-%02u-%02u %02u:%02u:%02u",t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute,t.wSecond);
-    else
-        swprintf_s(label,L"%02u:%02u:%02u",t.wHour,t.wMinute,t.wSecond);
+    // Use monotonic time for deltas, but always display the time recorded
+    // with the sample, including when the machine clock changes during review.
+    auto wall = std::chrono::system_clock::to_time_t(history.frames[offset].wallClock);
+    std::tm local{};
+    wchar_t label[48]{};
+    if (localtime_s(&local, &wall) != 0 ||
+        !std::wcsftime(label, ARRAYSIZE(label), withDate ? L"%Y-%m-%d %H:%M:%S" : L"%H:%M:%S", &local))
+        return L"—";
     return label;
 }
 

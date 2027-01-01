@@ -132,6 +132,7 @@ struct Capture
     Machine system;
     std::vector<Process> processes;
     std::vector<double> logical;
+    std::unordered_map<unsigned, unsigned> owners;
     std::unordered_map<unsigned, Attribution> attribution;
     bool diskSampled = false;
 };
@@ -160,6 +161,8 @@ struct Tick
     Millis time = 0;
     Machine system;
     std::unordered_map<Id, Usage> loads;
+    // Links are cheap to retain; names and descriptions are interned once per lifetime.
+    std::vector<std::pair<Id, Id>> members;
     std::unordered_map<Id, Attribution> attribution;
     double gpuSum = 0;
     bool diskSampled = false;
@@ -273,6 +276,7 @@ class History
     struct Identity { Id id; Millis seen; };
     std::unordered_map<std::wstring, Identity> identities;
     std::unordered_map<Id, Counters> previous;
+    std::unordered_map<Id, Row> metadata;
     Id sequence = 0;
 
     Id identify(const std::wstring& key, Millis now)
@@ -287,6 +291,7 @@ public:
     std::deque<Tick> frames;
     std::vector<Row> rows;
     size_t processes = 0;
+    size_t cursor = 0;
     std::unordered_map<Id, size_t> index;
 
     void push(Capture sample)
@@ -326,6 +331,7 @@ public:
             index.emplace(id, rows.size());
             rows.push_back({id, p.pid, p.icon, p.created, p.name, p.description, {}});
             tick.loads.emplace(id, u);
+            metadata[id] = rows.back();
             if (known(u.gpu)) tick.gpuSum += u.gpu;
             if (!gap)
             {
@@ -342,6 +348,8 @@ public:
             const auto& p = rows[i];
             if (inserted) rows.push_back({id, p.pid, p.icon, p.created, group.name, p.name, {}});
             auto& parent = rows[entry->second];
+            if (inserted) metadata[id] = parent;
+            tick.members.emplace_back(p.id, id);
             parent.children.push_back(i);
             if (parent.children.size() > 1) parent.pid = 0;
             if (!parent.icon && p.icon) parent.icon = p.icon;
@@ -356,11 +364,42 @@ public:
         frames.push_back(std::move(tick));
         while (frames.size() > 1 && (frames.size() > 241 || now - frames.front().time > 120000))
             frames.pop_front();
+        cursor = frames.size() - 1;
         for (auto it = identities.begin(); it != identities.end();)
         {
-            if (it->second.seen < frames.front().time) it = identities.erase(it);
+            if (it->second.seen < frames.front().time)
+            {
+                metadata.erase(it->second.id);
+                it = identities.erase(it);
+            }
             else ++it;
         }
+    }
+
+    void select(size_t pos)
+    {
+        if (pos >= frames.size() || pos == cursor) return;
+        const auto& links = frames[pos].members;
+        rows.clear();
+        index.clear();
+        rows.reserve(links.size() * 2);
+        for (const auto& link : links)
+        {
+            index[link.first] = rows.size();
+            rows.push_back(metadata.at(link.first));
+        }
+        processes = rows.size();
+        for (size_t i = 0; i < links.size(); ++i)
+        {
+            const auto id = links[i].second;
+            auto [it, inserted] = index.try_emplace(id, rows.size());
+            if (inserted) rows.push_back(metadata.at(id));
+            auto& group = rows[it->second];
+            group.children.push_back(i);
+            group.pid = group.children.size() == 1 ? rows[i].pid : 0;
+            group.created = rows[i].created;
+        }
+        cursor = pos;
     }
 
     const Row* find(Id id) const
@@ -372,7 +411,7 @@ public:
     size_t first(unsigned seconds) const
     {
         size_t i = 0;
-        while (i + 1 < frames.size() && frames.back().time - frames[i].time > 1000ull * seconds) ++i;
+        while (i < cursor && frames[cursor].time - frames[i].time > 1000ull * seconds) ++i;
         return i;
     }
 
@@ -382,7 +421,7 @@ public:
         const auto needle = lower(search);
         std::vector<size_t> result;
         if (frames.empty()) return result;
-        const auto& tick = frames.back();
+        const auto& tick = frames[cursor];
         auto matches = [&](size_t i) {
             auto& r = rows[i];
             return needle.empty() || lower(r.name).find(needle) != needle.npos ||

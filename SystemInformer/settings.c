@@ -22,6 +22,12 @@ VOID PhAddDefaultSettings(
 {
     PhpAddStringSetting(SETTING_SCHEMA_FILE, L"https://systeminformer.io/settings.schema.json");
     PhpAddIntegerSetting(SETTING_ALLOW_ONLY_ONE_INSTANCE, L"1");
+    // The settings store represents numbers in hex.
+    PhpAddIntegerSetting(L"DashboardSplit", L"32");
+    PhpAddIntegerSetting(L"DashboardLight", L"0");
+    PhpAddIntegerSetting(L"DashboardSpan", L"3c");
+    PhpAddIntegerSetting(L"DashboardCompact", L"0");
+    PhpAddIntegerSetting(L"DashboardColumns", L"ff");
     PhpAddIntegerSetting(SETTING_CLOSE_ON_ESCAPE, L"0");
     PhpAddStringSetting(SETTING_DBGHELP_SEARCH_PATH, L"SRV*C:\\Symbols*https://msdl.microsoft.com/download/symbols");
     PhpAddIntegerSetting(SETTING_DBGHELP_UNDECORATE, L"1");

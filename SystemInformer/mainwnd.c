@@ -42,6 +42,8 @@
 
 #include <mainwndp.h>
 
+extern PH_MAIN_TAB_PAGE_CALLBACK SiDashboardPage;
+
 typedef struct _PH_MWP_KPH
 {
     KPH_LEVEL Level;
@@ -666,6 +668,14 @@ VOID PhMwpInitializeControls(
     PhInitializeNetworkTreeList(PhMwpNetworkTreeNewHandle);
 
     CurrentPage = PageList->Items[0];
+
+    // Keep the original page indices used by plugins, shortcuts and -selecttab.
+    PPH_MAIN_TAB_PAGE overview = PhMwpCreateInternalPage(L"Dashboard", 0, SiDashboardPage);
+    if (overview && !PhStartupParameters.SelectPid && !PhStartupParameters.SelectTab &&
+        !PhGetIntegerSetting(SETTING_MAIN_WINDOW_TAB_RESTORE_ENABLED))
+    {
+        PhMwpSelectPage(overview->Index);
+    }
 }
 
 /**
@@ -4798,7 +4808,22 @@ PPH_MAIN_TAB_PAGE PhMwpCreatePage(
     PhAddItemList(PageList, page);
 
     name = PhCreateString2(&page->Name);
+    // Page->Name is the persistent identifier and must remain language independent.
     item.Text = name->Buffer;
+    static const struct { PCWSTR Key; PCWSTR Title; } labels[] =
+    {
+        { L"Dashboard", L"监控面板" }, { L"Processes", L"进程树" },
+        { L"Services", L"服务" }, { L"Network", L"网络" }, { L"Disk", L"磁盘" },
+        { L"Firewall", L"防火墙" }, { L"Devices", L"设备" }
+    };
+    for (ULONG i = 0; i < RTL_NUMBER_OF(labels); i++)
+    {
+        if (PhEqualStringZ(name->Buffer, labels[i].Key, TRUE))
+        {
+            item.Text = (PWSTR)labels[i].Title;
+            break;
+        }
+    }
     item.ImageIndex = LONG_ERROR;
     item.Param = (LPARAM)page;
 

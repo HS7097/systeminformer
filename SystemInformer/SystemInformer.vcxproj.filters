@@ -87,6 +87,24 @@
     <ClCompile Include="main.c">
       <Filter>System Informer</Filter>
     </ClCompile>
+    <ClCompile Include="dashboard\provider.c">
+      <Filter>System Informer</Filter>
+    </ClCompile>
+    <ClCompile Include="dashboard\attribution.cpp">
+      <Filter>System Informer</Filter>
+    </ClCompile>
+    <ClCompile Include="dashboard\sensors.cpp">
+      <Filter>System Informer</Filter>
+    </ClCompile>
+    <ClCompile Include="dashboard\dashboard.cpp">
+      <Filter>System Informer</Filter>
+    </ClCompile>
+    <ClCompile Include="dashboard\graphs.cpp">
+      <Filter>System Informer</Filter>
+    </ClCompile>
+    <ClCompile Include="dashboard\view.cpp">
+      <Filter>System Informer</Filter>
+    </ClCompile>
     <ClCompile Include="mainwnd.c">
       <Filter>System Informer</Filter>
     </ClCompile>
@@ -486,6 +504,30 @@
       <Filter>Headers</Filter>
     </ClInclude>
     <ClInclude Include="include\appsup.h">
+      <Filter>Headers</Filter>
+    </ClInclude>
+    <ClInclude Include="dashboard\host.h">
+      <Filter>Headers</Filter>
+    </ClInclude>
+    <ClInclude Include="dashboard\model.hpp">
+      <Filter>Headers</Filter>
+    </ClInclude>
+    <ClInclude Include="dashboard\palette.hpp">
+      <Filter>Headers</Filter>
+    </ClInclude>
+    <ClInclude Include="dashboard\readings.hpp">
+      <Filter>Headers</Filter>
+    </ClInclude>
+    <ClInclude Include="dashboard\sensors.hpp">
+      <Filter>Headers</Filter>
+    </ClInclude>
+    <ClInclude Include="dashboard\stream.hpp">
+      <Filter>Headers</Filter>
+    </ClInclude>
+    <ClInclude Include="dashboard\panel.hpp">
+      <Filter>Headers</Filter>
+    </ClInclude>
+    <ClInclude Include="dashboard\canvas.hpp">
       <Filter>Headers</Filter>
     </ClInclude>
     <ClInclude Include="include\mainwnd.h">

@@ -266,6 +266,22 @@
     <ClCompile Include="logwnd.c" />
     <ClCompile Include="main.c" />
     <ClCompile Include="mainwnd.c" />
+    <ClCompile Include="dashboard\provider.c" />
+    <ClCompile Include="dashboard\attribution.cpp">
+      <ExceptionHandling>Sync</ExceptionHandling>
+    </ClCompile>
+    <ClCompile Include="dashboard\sensors.cpp">
+      <ExceptionHandling>Sync</ExceptionHandling>
+    </ClCompile>
+    <ClCompile Include="dashboard\dashboard.cpp">
+      <ExceptionHandling>Sync</ExceptionHandling>
+    </ClCompile>
+    <ClCompile Include="dashboard\graphs.cpp">
+      <ExceptionHandling>Sync</ExceptionHandling>
+    </ClCompile>
+    <ClCompile Include="dashboard\view.cpp">
+      <ExceptionHandling>Sync</ExceptionHandling>
+    </ClCompile>
     <ClCompile Include="mdump.c" />
     <ClCompile Include="memedit.c" />
     <ClCompile Include="memlist.c" />
@@ -356,6 +372,14 @@
     <ClInclude Include="include\ksisup.h" />
     <ClInclude Include="include\mainwnd.h" />
     <ClInclude Include="include\mainwndp.h" />
+    <ClInclude Include="dashboard\host.h" />
+    <ClInclude Include="dashboard\model.hpp" />
+    <ClInclude Include="dashboard\palette.hpp" />
+    <ClInclude Include="dashboard\readings.hpp" />
+    <ClInclude Include="dashboard\sensors.hpp" />
+    <ClInclude Include="dashboard\stream.hpp" />
+    <ClInclude Include="dashboard\panel.hpp" />
+    <ClInclude Include="dashboard\canvas.hpp" />
     <ClInclude Include="include\memlist.h" />
     <ClInclude Include="include\miniinfop.h" />
     <ClInclude Include="include\modlist.h" />

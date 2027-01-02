@@ -28,6 +28,7 @@ VOID PhAddDefaultSettings(
     PhpAddIntegerSetting(L"DashboardSpan", L"3c");
     PhpAddIntegerSetting(L"DashboardCompact", L"0");
     PhpAddIntegerSetting(L"DashboardColumns", L"ff");
+    PhpAddStringSetting(L"DashboardSensorCsv", L"");
     PhpAddIntegerSetting(SETTING_CLOSE_ON_ESCAPE, L"0");
     PhpAddStringSetting(SETTING_DBGHELP_SEARCH_PATH, L"SRV*C:\\Symbols*https://msdl.microsoft.com/download/symbols");
     PhpAddIntegerSetting(SETTING_DBGHELP_UNDECORATE, L"1");

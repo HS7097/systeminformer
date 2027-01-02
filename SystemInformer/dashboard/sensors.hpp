@@ -14,6 +14,16 @@ struct SensorOptions
     bool visible = false;
 };
 
+// One reader per sampler. Retain the user's original selection, not just the
+// last rotated file: a later launch may find that both files were archived.
+class SensorLog
+{
+    std::wstring selected, active;
+    uint64_t nextLookup = 0;
+public:
+    void apply(const std::wstring& path, Machine& system);
+};
+
 class Sensors
 {
     struct Impl;

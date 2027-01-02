@@ -58,6 +58,8 @@ void WINAPI saveOwner(void* context, DWORD tid, DWORD pid)
 
 Panel::Panel(const SI_DASH_SETTINGS& settings) : prefs(settings)
 {
+    if (settings.SensorCsv) source = settings.SensorCsv;
+    prefs.SensorCsv = nullptr;
     if (prefs.Split < 20 || prefs.Split > 80) prefs.Split = 50;
     if (prefs.Span != 30 && prefs.Span != 60 && prefs.Span != 120) prefs.Span = 60;
     prefs.Columns = (prefs.Columns & 255) | 1;
@@ -207,7 +209,7 @@ void Panel::chooseCsv()
     open.lStructSize = sizeof(open);
     open.hwndOwner = hwnd;
     open.lpstrFilter = L"HWiNFO 传感器日志 (*.csv)\0*.csv\0";
-    open.lpstrTitle = L"选择正在写入的传感器 CSV（仅本次会话）";
+    open.lpstrTitle = L"选择正在写入的传感器 CSV（记住选择，跟随同目录的时间戳轮换）";
     open.lpstrFile = location;
     open.nMaxFile = ARRAYSIZE(location);
     open.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_DONTADDTORECENT;
@@ -247,7 +249,7 @@ void Panel::menu(bool storage, Rect anchor)
         add(23,L"均分布局");
         AppendMenuW(popup,MF_SEPARATOR,0,nullptr);
         add(24,L"连接传感器日志…",!source.empty());
-        add(25,L"自动读取共享传感器",source.empty());
+        add(25,L"改用共享传感器并忘记日志",source.empty());
     }
     POINT point{MulDiv(anchor.x,dpi,96),MulDiv(anchor.bottom(),dpi,96)};
     ClientToScreen(hwnd,&point);
@@ -640,7 +642,9 @@ extern "C" void WINAPI SiDashboardActive(void* context, BOOL selected)
 
 extern "C" void WINAPI SiDashboardSettings(void* context, SI_DASH_SETTINGS* settings)
 {
-    *settings=static_cast<Panel*>(context)->prefs;
+    auto& panel=*static_cast<Panel*>(context);
+    *settings=panel.prefs;
+    settings->SensorCsv=panel.source.c_str();
 }
 
 extern "C" void WINAPI SiDashboardDestroy(void* context)

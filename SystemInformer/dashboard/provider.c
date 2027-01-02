@@ -146,6 +146,7 @@ BOOLEAN NTAPI SiDashboardPage(
     )
 {
     SI_DASH_SETTINGS settings;
+    PPH_STRING sensorCsv;
 
     switch (Message)
     {
@@ -155,7 +156,10 @@ BOOLEAN NTAPI SiDashboardPage(
         settings.Span = PhGetIntegerSetting(L"DashboardSpan");
         settings.Compact = PhGetIntegerSetting(L"DashboardCompact");
         settings.Columns = PhGetIntegerSetting(L"DashboardColumns");
+        sensorCsv = PhGetStringSetting(L"DashboardSensorCsv");
+        settings.SensorCsv = PhGetString(sensorCsv);
         *(HWND*)Parameter1 = SiDashboardCreate((HWND)Parameter2, &Page->Context, &settings);
+        PhDereferenceObject(sensorCsv);
         if (!*(HWND*)Parameter1)
         {
             PhShowMessage((HWND)Parameter2, MB_OK | MB_ICONERROR, L"无法创建监控面板。请切换到原生进程页。");
@@ -181,6 +185,7 @@ BOOLEAN NTAPI SiDashboardPage(
         PhSetIntegerSetting(L"DashboardSpan", settings.Span);
         PhSetIntegerSetting(L"DashboardCompact", settings.Compact);
         PhSetIntegerSetting(L"DashboardColumns", settings.Columns);
+        PhSetStringSetting(L"DashboardSensorCsv", settings.SensorCsv);
         if (Message == MainTabPageDestroy)
         {
             PhUnregisterCallback(PhGetGeneralCallback(GeneralCallbackProcessProviderUpdatedEvent),

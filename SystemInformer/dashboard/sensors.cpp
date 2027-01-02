@@ -15,6 +15,7 @@
 #include <cstring>
 #include <ctime>
 #include <limits>
+#include <string_view>
 
 #include "sensors.hpp"
 #include "readings.hpp"
@@ -466,28 +467,116 @@ Readings sharedReadings()
     return check == timestamp ? data : Readings{};
 }
 
-// Never scan a drive for a sensor log. The user can select a CSV explicitly.
-// Bound each read even if a long-running logger has created a very large file.
-Readings csvReadings(const std::wstring& path)
+uint64_t stamp(FILETIME t)
 {
+    return (uint64_t(t.dwHighDateTime) << 32) | t.dwLowDateTime;
+}
+
+bool recent(FILETIME last, FILETIME now)
+{
+    return stamp(now) <= stamp(last) + 300000000ull && stamp(last) <= stamp(now) + 50000000ull;
+}
+
+// A selected file is normally an exact path. Only follow sibling files in
+// the same timestamped series: <prefix>-YYYYMMDD-HHMMSS-<8 hex digits>.csv.
+bool timestamped(std::wstring_view name)
+{
+    constexpr std::wstring_view suffix = L"-dddddddd-dddddd-hhhhhhhh.csv";
+    if (name.size() <= suffix.size()) return false;
+    name.remove_prefix(name.size() - suffix.size());
+    for (size_t i = 0; i < suffix.size(); ++i)
+    {
+        const wchar_t c = name[i], pattern = suffix[i];
+        if (pattern == L'd' ? !(c >= L'0' && c <= L'9') :
+            pattern == L'h' ? !iswxdigit(c) : towlower(c) != pattern)
+            return false;
+    }
+    return true;
+}
+
+std::wstring rotatedLog(const std::wstring& selected, const std::wstring& active, std::wstring& error)
+{
+    const auto slash = selected.find_last_of(L"\\/");
+    if (slash == selected.npos || slash < 2 || selected[1] != L':' ||
+        !timestamped(std::wstring_view(selected).substr(slash + 1))) return {};
+
+    constexpr std::wstring_view mask = L"-????????-??????-????????.csv";
+    const auto pattern = selected.substr(0, selected.size() - mask.size()) + mask.data();
+    WIN32_FIND_DATAW entry{};
+    HANDLE search = FindFirstFileExW(pattern.c_str(), FindExInfoBasic, &entry, FindExSearchNameMatch, nullptr, 0);
+    if (search == INVALID_HANDLE_VALUE)
+    {
+        DWORD code = GetLastError();
+        if (code != ERROR_FILE_NOT_FOUND && code != ERROR_PATH_NOT_FOUND)
+            error = L"查找轮换日志失败 (" + std::to_wstring(code) + L")";
+        return {};
+    }
+    std::unique_ptr<void, decltype(&FindClose)> guard(search, FindClose);
+    FILETIME now{};
+    GetSystemTimeAsFileTime(&now);
+    uint64_t newest = 0;
+    std::wstring result;
+    do
+    {
+        if ((entry.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) ||
+            !timestamped(entry.cFileName) || !recent(entry.ftLastWriteTime, now) ||
+            stamp(entry.ftLastWriteTime) <= newest) continue;
+        auto next = selected.substr(0, slash + 1) + entry.cFileName;
+        if (_wcsicmp(next.c_str(), active.c_str()) == 0) continue;
+        newest = stamp(entry.ftLastWriteTime);
+        result = std::move(next);
+    } while (FindNextFileW(search, &entry));
+    const DWORD code = GetLastError();
+    if (code != ERROR_NO_MORE_FILES)
+    {
+        error = L"查找轮换日志失败 (" + std::to_wstring(code) + L")";
+        return {};
+    }
+    return result;
+}
+
+// Bound each read even if a long-running logger has created a very large file.
+Readings csvReadings(const std::wstring& path, std::wstring& error, bool& rotate)
+{
+    rotate = false;
+    error.clear();
     HANDLE raw = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
         nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (raw == INVALID_HANDLE_VALUE) return {};
+    if (raw == INVALID_HANDLE_VALUE)
+    {
+        const DWORD code = GetLastError();
+        rotate = code == ERROR_FILE_NOT_FOUND || code == ERROR_PATH_NOT_FOUND;
+        error = rotate ? L"未找到传感器日志" : L"无法打开传感器日志 (" + std::to_wstring(code) + L")";
+        return {};
+    }
     std::unique_ptr<void, decltype(&CloseHandle)> file(raw, CloseHandle);
     LARGE_INTEGER size{};
     FILETIME last{}, now{};
-    if (!GetFileSizeEx(raw, &size) || !GetFileTime(raw, nullptr, nullptr, &last)) return {};
+    if (!GetFileSizeEx(raw, &size) || !GetFileTime(raw, nullptr, nullptr, &last))
+    {
+        error = L"无法读取日志属性 (" + std::to_wstring(GetLastError()) + L")";
+        return {};
+    }
     GetSystemTimeAsFileTime(&now);
-    auto stamp = [](FILETIME t) { return (uint64_t(t.dwHighDateTime) << 32) | t.dwLowDateTime; };
-    if (stamp(now) > stamp(last) + 300000000ull || stamp(last) > stamp(now) + 50000000ull) return {};
+    if (!recent(last, now))
+    {
+        rotate = true;
+        error = stamp(last) > stamp(now) ? L"日志时间超前" : L"日志超过 30 秒未更新";
+        return {};
+    }
     constexpr DWORD bytes = 128 * 1024;
+    error = L"等待完整的传感器记录";
     auto read = [&](LONGLONG position) {
         LARGE_INTEGER offset{};
         offset.QuadPart = position;
         std::string block(bytes, '\0');
         DWORD got = 0;
         if (!SetFilePointerEx(raw, offset, nullptr, FILE_BEGIN) ||
-            !ReadFile(raw, block.data(), bytes, &got, nullptr)) return std::string();
+            !ReadFile(raw, block.data(), bytes, &got, nullptr))
+        {
+            error = L"传感器日志读取失败 (" + std::to_wstring(GetLastError()) + L")";
+            return std::string();
+        }
         block.resize(got);
         return block;
     };
@@ -499,9 +588,47 @@ Readings csvReadings(const std::wstring& path)
     if (lastComplete == tail.npos || lastComplete == 0) return {};
     auto preceding = tail.rfind('\n', lastComplete - 1);
     if (preceding == tail.npos) return {};
-    return parseCsv(decode(header.data(), split),
+    auto values = parseCsv(decode(header.data(), split),
         decode(tail.data() + preceding + 1, lastComplete - preceding - 1));
+    if (!values.any()) error = L"未识别到传感器数据";
+    else if (!known(values.cpuWatts)) error = L"日志缺少 CPU 封装功率";
+    else error.clear();
+    return values;
 }
+}
+
+void SensorLog::apply(const std::wstring& path, Machine& system)
+{
+    if (selected != path)
+    {
+        selected = active = path;
+        nextLookup = 0;
+    }
+    Readings values;
+    if (path.empty())
+    {
+        values = sharedReadings();
+        if (!known(values.cpuWatts))
+            system.powerStatus = values.any() ? L"共享数据缺少 CPU 功耗" : L"未连接共享传感器 · 选择日志";
+    }
+    else
+    {
+        bool rotate = false;
+        values = csvReadings(active, system.powerStatus, rotate);
+        const auto now = GetTickCount64();
+        if (rotate && now >= nextLookup)
+        {
+            nextLookup = now + 5000;
+            auto next = rotatedLog(selected, active, system.powerStatus);
+            if (!next.empty())
+            {
+                values = csvReadings(next, system.powerStatus, rotate);
+                if (values.any()) active = std::move(next);
+            }
+        }
+    }
+    values.apply(system);
+    if (!system.powerStatus.empty()) status(system, system.powerStatus);
 }
 
 struct Sensors::Impl
@@ -512,6 +639,7 @@ struct Sensors::Impl
     VendorSensors vendor{adapter};
     CountersQuery query;
     Network network;
+    SensorLog log;
     AttributionTrace trace;
 };
 
@@ -544,10 +672,7 @@ void Sensors::collect(Capture& frame, const SensorOptions& options)
     }
     else status(s, L"系统性能计数器不可用");
 
-    auto sensors = options.csv.empty() ? sharedReadings() : csvReadings(options.csv);
-    if (!options.csv.empty() && !sensors.any())
-        status(s, L"传感器日志不可用或已停止更新");
-    sensors.apply(s);
+    impl->log.apply(options.csv, s);
     impl->trace.collect(frame, impl->mapping, options);
 }
 }

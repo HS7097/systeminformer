@@ -35,6 +35,8 @@ typedef struct _SI_DASH_SETTINGS
     DWORD Span;
     DWORD Compact;
     DWORD Columns;
+    // Borrowed during creation; on save the panel owns this string.
+    PCWSTR SensorCsv;
 } SI_DASH_SETTINGS;
 
 #ifdef __cplusplus

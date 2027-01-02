@@ -107,7 +107,7 @@ struct Machine
     double download = Missing, upload = Missing;
     std::vector<Core> cores;
     std::vector<Drive> disks;
-    std::wstring cpuName, gpuName, sensorStatus;
+    std::wstring cpuName, gpuName, sensorStatus, powerStatus;
     uint64_t gpuKey = 0;
     const Drive* drive(unsigned n) const
     {

@@ -313,7 +313,11 @@ void Panel::chart(Canvas& g, Rect r, View view, bool large)
     }
     else if (k==Chart::Memory) caption=L"物理内存";
     else if (k==Chart::Network) caption=L"物理网卡";
-    else caption=known(f.total(view))?L"CPU + GPU":L"连接传感器日志…";
+    else if (known(f.total(view))) caption=L"CPU + GPU";
+    else if (&f!=&history.frames.back() && known(history.frames.back().total(view)))
+        caption=L"此时尚无功耗合计";
+    else if (!system.powerStatus.empty()) caption=system.powerStatus;
+    else caption=known(system.cpuWatts)?L"缺少显卡功耗":L"请选择传感器日志";
 
     int top=y+head;
     const int font=inner.w<325?11:12;
@@ -350,7 +354,7 @@ void Panel::chart(Canvas& g, Rect r, View view, bool large)
                 g.text({avail+13,top,span-12,17},value,seriesInk(layer,t),font,true);
             }
         }
-        if (k==Chart::Power && !known(f.total(view)))
+        if (k==Chart::Power && !known(f.total(view)) && !known(history.frames.back().total(view)))
             hit({inner.x,top,avail-inner.x,18},Action::Sensor);
         g.text({inner.x,top,avail-inner.x,17},caption,t.muted,font);
         top+=18;

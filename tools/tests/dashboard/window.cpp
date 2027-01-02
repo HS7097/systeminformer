@@ -2,6 +2,8 @@
 // Hidden native test host. Only generated fixtures are rendered to images.
 #include "../../../SystemInformer/dashboard/panel.hpp"
 #include <cassert>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
 
@@ -113,18 +115,80 @@ struct Surface
     }
 };
 
+static void testSensorLog()
+{
+    namespace fs = std::filesystem;
+    const auto folder = fs::absolute(L"sensor-fixture");
+    if (!fs::create_directory(folder)) throw std::runtime_error("Expected a clean fixture folder");
+    const auto selected = folder / L"sample-20010101-120000-1234abcd.csv";
+    const auto current = folder / L"sample-20010102-120000-cdef3456.csv";
+    const auto other = folder / L"another-20010102-120000-1234abcd.csv";
+    const auto fixed = folder / L"fixed.csv";
+    auto write = [](const fs::path& file, const char* text) {
+        std::ofstream stream(file, std::ios::binary);
+        stream.exceptions(std::ios::failbit | std::ios::badbit);
+        stream << text;
+        stream.close();
+    };
+    auto expire = [](const fs::path& file) {
+        fs::last_write_time(file, fs::file_time_type::clock::now() - std::chrono::minutes(2));
+    };
+    write(selected, "Time,\"Test, CPU|CPU 封装功率 [W]\",GPU Power [W]\r\n1,45,80\r\n2,60,");
+    SensorLog log;
+    Machine live;
+    live.gpuWatts = 50;
+    log.apply(selected.wstring(), live);
+    assert(live.cpuWatts == 45 && live.gpuWatts == 50 && live.powerStatus.empty());
+
+    expire(selected);
+    write(current, "Time;CPU Package Power [W]\n1;72,5\n");
+    write(other, "Time,CPU Package Power [W]\n1,99\n");
+    Machine rotated;
+    log.apply(selected.wstring(), rotated);
+    assert(rotated.cpuWatts == 72.5 && rotated.powerStatus.empty());
+    fs::remove(selected);
+    Machine restarted;
+    SensorLog{}.apply(selected.wstring(), restarted);
+    assert(restarted.cpuWatts == 72.5);
+
+    expire(current);
+    Machine stopped;
+    log.apply(selected.wstring(), stopped);
+    assert(!known(stopped.cpuWatts) && stopped.powerStatus.find(L"30") != std::wstring::npos);
+    Machine missing;
+    SensorLog{}.apply(selected.wstring(), missing);
+    assert(!known(missing.cpuWatts) && !missing.powerStatus.empty());
+    write(fixed, "Time,GPU Power [W]\n1,16\n");
+    Machine partial;
+    log.apply(fixed.wstring(), partial);
+    assert(!known(partial.cpuWatts) && partial.gpuWatts == 16 && partial.powerStatus.find(L"CPU") != std::wstring::npos);
+    fs::remove(fixed);
+    fs::remove(current);
+    fs::remove(other);
+    fs::remove(folder);
+    std::cout << "CSV selection, rotation, partial row, stale and missing samples: OK" << std::endl;
+}
+
 static int testWindow()
 {
+    testSensorLog();
     INITCOMMONCONTROLSEX controls{sizeof(controls),ICC_STANDARD_CLASSES};
     InitCommonControlsEx(&controls);
     HWND parent=CreateWindowExW(0,L"STATIC",L"Test",WS_OVERLAPPEDWINDOW,
         0,0,1600,950,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
     if (!parent) return 1;
-    SI_DASH_SETTINGS settings{50,0,60,0,255};
+    SI_DASH_SETTINGS settings{50,0,60,0,255,L"selected.csv"};
     void* instance=nullptr;
     HWND child=SiDashboardCreate(parent,&instance,&settings);
     if (!child || !instance) return 2;
     auto& panel=*static_cast<Panel*>(instance);
+    assert(panel.source == L"selected.csv");
+    SI_DASH_SETTINGS saved{};
+    SiDashboardSettings(instance,&saved);
+    assert(panel.source == saved.SensorCsv);
+    panel.source.clear();
+    SiDashboardSettings(instance,&saved);
+    assert(saved.SensorCsv && !*saved.SensorCsv);
     const auto start=GetTickCount64();
     for (int i=0;i<121;++i) panel.history.push(fixture(i,start));
     panel.reload();

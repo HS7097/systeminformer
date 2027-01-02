@@ -28,6 +28,12 @@ typedef struct _SI_DASH_ROW
     BOOL HasNetwork;
 } SI_DASH_ROW;
 
+typedef struct _SI_DASH_TARGET
+{
+    DWORD Pid;
+    ULONG64 Created;
+} SI_DASH_TARGET;
+
 typedef struct _SI_DASH_SETTINGS
 {
     DWORD Split;
@@ -54,6 +60,9 @@ typedef void (WINAPI* SI_DASH_THREAD_CALLBACK)(void* context, DWORD tid, DWORD p
 void WINAPI SiDashboardThreads(void* context, SI_DASH_THREAD_CALLBACK callback);
 HICON WINAPI SiDashboardIcon(ULONG index);
 BOOL WINAPI SiDashboardProperties(DWORD pid, ULONG64 created);
+// Borrow a stable copy of the targets through the modal menu and any confirmation.
+// FALSE means the host could not show the menu; cancellation is handled here.
+BOOL WINAPI SiDashboardProcessMenu(HWND owner, const SI_DASH_TARGET* targets, ULONG count, POINT screenPoint);
 
 #ifdef __cplusplus
 }

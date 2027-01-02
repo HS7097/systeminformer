@@ -4,6 +4,7 @@
 #include <cassert>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <stdexcept>
 
@@ -15,6 +16,28 @@ extern "C" HICON WINAPI SiDashboardIcon(ULONG)
 }
 extern "C" BOOL WINAPI SiDashboardProperties(DWORD, ULONG64) { return FALSE; }
 extern "C" void WINAPI SiDashboardThreads(void*,SI_DASH_THREAD_CALLBACK) {}
+
+using Targets = std::vector<std::pair<DWORD,ULONG64>>;
+static struct
+{
+    unsigned calls = 0;
+    HWND owner = nullptr;
+    POINT point{};
+    Targets targets;
+    std::function<void()> onShow;
+} menu;
+
+// Substitute the host: never open a real process or execute any menu command.
+extern "C" BOOL WINAPI SiDashboardProcessMenu(HWND owner, const SI_DASH_TARGET* targets, ULONG count, POINT point)
+{
+    ++menu.calls;
+    menu.owner=owner;
+    menu.point=point;
+    if (menu.onShow) menu.onShow(); // A modal menu can pump a repaint before consuming its targets.
+    menu.targets.clear();
+    for (ULONG i=0;i<count;++i) menu.targets.emplace_back(targets[i].Pid,targets[i].Created);
+    return TRUE;
+}
 
 static Capture fixture(int step, Millis start)
 {
@@ -303,6 +326,79 @@ static int testWindow()
     DWORD after=GetGuiResources(GetCurrentProcess(),GR_GDIOBJECTS);
     std::cout<<"1000 processes, 121 samples; GDI: "<<objects<<" -> "<<after<<std::endl;
     assert(after<=objects+8);
+
+    auto rightClick=[&](Rect r, const Targets& expected, std::function<void()> whileHeld={}) {
+        const auto calls=menu.calls;
+        POINT screen{MulDiv(r.midX(),panel.dpi,96),MulDiv(r.midY(),panel.dpi,96)};
+        const auto pos=MAKELPARAM(screen.x,screen.y);
+        if (!ClientToScreen(child,&screen)) throw std::runtime_error("Menu coordinate conversion failed");
+        SendMessageW(child,WM_RBUTTONDOWN,MK_RBUTTON,pos);
+        assert(menu.calls==calls);
+        if (whileHeld) whileHeld();
+        SendMessageW(child,WM_RBUTTONUP,0,pos);
+        assert(!panel.runtimeError && !panel.detail && GetCapture()!=child);
+        if (expected.empty()) assert(menu.calls==calls);
+        else
+        {
+            assert(menu.calls==calls+1 && menu.owner==child && menu.targets==expected);
+            assert(menu.point.x==screen.x && menu.point.y==screen.y);
+        }
+    };
+    click(find(Action::Group));
+    rightClick(find(Action::Header).r,{});
+    rightClick(find(Action::Scroll).r,{});
+    rightClick(find(Action::Row).r,{},[&] { SendMessageW(child,WM_CANCELMODE,0,0); });
+    rightClick(find(Action::Expand).r,{{104,104},{105,105}});
+    rightClick(find(Action::CompareRow).r,{{104,104},{105,105}});
+    assert(panel.expanded.empty() && panel.layers.size()==2);
+    click(find(Action::Expand));
+    auto secondChild=find(Action::Row).r;
+    secondChild.y+=2*secondChild.h;
+    rightClick(secondChild,{{105,105}});
+    click(find(Action::Expand));
+    SetWindowTextW(panel.search,L"Worker333.exe");
+    s.render(panel);
+    rightClick(find(Action::Row).r,{{1099,1099}});
+
+    // Searching a child PID shows a filtered tree, but the group still denotes every member.
+    SetWindowTextW(panel.search,L"103");
+    s.render(panel);
+    const auto editor=find(Action::Row).r;
+    auto match=editor;
+    match.y+=match.h;
+    rightClick(match,{{103,103}});
+    // Same group ID, replaced PID: update before mouse-down, repaint while held and again in the menu.
+    auto replacement=fixture(122,start);
+    replacement.processes[0].created=0x100000001ull;
+    panel.history.push(std::move(replacement));
+    panel.reload();
+    menu.onShow=[&] { SetWindowTextW(panel.search,L"Render"); s.render(panel); };
+    rightClick(editor,{{100,500},{101,101},{102,102},{103,103}},[&] { s.render(panel); });
+    menu.onShow={};
+
+    click(find(Action::Processes));
+    SetWindowTextW(panel.search,L"100");
+    s.render(panel);
+    const Targets current{{100,0x100000001ull}};
+    rightClick(find(Action::Row).r,current);
+    const auto calls=menu.calls;
+    SendMessageW(child,WM_CONTEXTMENU,reinterpret_cast<WPARAM>(child),MAKELPARAM(menu.point.x,menu.point.y));
+    assert(menu.calls==calls+1 && menu.targets==current);
+    SendMessageW(child,WM_CONTEXTMENU,reinterpret_cast<WPARAM>(child),-1);
+    assert(menu.calls==calls+2 && menu.targets==current);
+    panel.key(VK_LEFT);
+    s.render(panel);
+    rightClick(find(Action::Row).r,{{100,500}});
+    panel.key(VK_SPACE);
+    SetWindowTextW(panel.search,L"");
+    s.render(panel);
+    click(find(Action::Header,int(Column::Pid)));
+    SendMessageW(child,WM_MOUSEWHEEL,MAKEWPARAM(0,-WHEEL_DELTA),0);
+    s.render(panel);
+    assert(panel.scroll==3);
+    rightClick(find(Action::Row).r,{{103,103}});
+    std::cout<<"Process menu hits, groups, filtering, scrolling, PID reuse and modal refresh: OK"<<std::endl;
+
     for (auto [w,hgt]:{std::pair{800,600},std::pair{1024,720},std::pair{1920,1040}})
     {
         Surface sizes(child,w,hgt);

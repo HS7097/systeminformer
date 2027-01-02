@@ -244,7 +244,18 @@ void Panel::table(Canvas& g)
         g.fill(line,bg);
         g.fill({0,line.bottom()-1,right,1},t.rule);
         if (track) g.fill({0,line.y,3,line.h-1},track->pen(light()));
-        hit(line,Action::Row,row.id);
+        auto targets=std::make_shared<std::vector<SI_DASH_TARGET>>();
+        if (row.isGroup())
+        {
+            targets->reserve(row.children.size());
+            for (auto index:row.children)
+            {
+                const auto& child=history.rows[index];
+                targets->push_back({child.pid,child.created});
+            }
+        }
+        else targets->push_back({row.pid,row.created});
+        hits.push_back({line,Action::Row,row.id,0,std::move(targets)});
         int start=area.margin;
         if (row.isGroup())
         {

@@ -7,6 +7,7 @@
 #ifndef UNICODE
 #define UNICODE
 #endif
+#include <memory>
 #include <stdexcept>
 #include "canvas.hpp"
 #include "host.h"
@@ -28,6 +29,8 @@ struct Hit
     Action action = Action::None;
     Id id = 0;
     int data = 0;
+    // Row hits own the displayed membership, even across a repaint or a modal menu.
+    std::shared_ptr<const std::vector<SI_DASH_TARGET>> targets;
 };
 
 struct Layer
@@ -82,6 +85,7 @@ public:
     std::vector<size_t> visible;
     std::vector<Layer> layers;
     std::vector<Hit> hits;
+    Hit pressedRow;
     Action dragging = Action::None;
     std::atomic<Millis> lastPublished{0};
     std::atomic<bool> captureFailed{false};
@@ -112,6 +116,7 @@ public:
     void reload();
     void chooseCsv();
     void menu(bool storage, Rect anchor);
+    bool processMenu(UINT msg, POINT point);
     void toggle(Id id);
     void act(Hit hit, int x, int y);
     void move(int x, int y);

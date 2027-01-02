@@ -57,22 +57,185 @@ HICON WINAPI SiDashboardIcon(ULONG Index)
     return PhGetImageListIcon(Index, FALSE);
 }
 
-BOOL WINAPI SiDashboardProperties(DWORD Pid, ULONG64 Created)
+static NTSTATUS PhpDashboardReferenceTarget(
+    _In_ const SI_DASH_TARGET* Target,
+    _In_ BOOL RequireHandle,
+    _Out_ PPH_PROCESS_ITEM* ProcessItem
+    )
 {
-    PPH_PROCESS_ITEM item;
-    BOOL success = FALSE;
+    PPH_PROCESS_ITEM item = PhReferenceProcessItem(UlongToHandle(Target->Pid));
+    NTSTATUS status = STATUS_INVALID_CID;
 
-    if (item = PhReferenceProcessItem(UlongToHandle(Pid)))
+    if (!item)
+        return status;
+
+    if (PH_IS_REAL_PROCESS_ID(item->ProcessId) && !(item->State & PH_PROCESS_ITEM_REMOVED) &&
+        Target->Created && (ULONG64)item->CreateTime.QuadPart == Target->Created)
     {
-        if ((ULONG64)item->CreateTime.QuadPart == Created)
+        if (item->QueryHandle)
         {
-            PhMwpShowProcessProperties(item);
-            success = TRUE;
+            KERNEL_USER_TIMES times;
+
+            status = PhGetProcessTimes(item->QueryHandle, &times);
+            if (NT_SUCCESS(status) && (times.ExitTime.QuadPart || (ULONG64)times.CreateTime.QuadPart != Target->Created))
+                status = STATUS_INVALID_CID;
         }
-        PhDereferenceObject(item);
+        else
+            status = RequireHandle ? STATUS_ACCESS_DENIED : STATUS_SUCCESS;
     }
 
-    return success;
+    if (NT_SUCCESS(status))
+        *ProcessItem = item;
+    else
+        PhDereferenceObject(item);
+    return status;
+}
+
+BOOL WINAPI SiDashboardProperties(DWORD Pid, ULONG64 Created)
+{
+    SI_DASH_TARGET target = { Pid, Created };
+    PPH_PROCESS_ITEM item;
+
+    if (!NT_SUCCESS(PhpDashboardReferenceTarget(&target, FALSE, &item)))
+        return FALSE;
+
+    PhMwpShowProcessProperties(item);
+    PhDereferenceObject(item);
+    return TRUE;
+}
+
+// PhSetClipboardString returns void, so use the checked clipboard calls here.
+static BOOL PhpDashboardCopyPids(HWND Owner, const SI_DASH_TARGET* Targets, ULONG Count)
+{
+    HGLOBAL data = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, Count * (PH_INT32_STR_LEN_1 + 2) * sizeof(WCHAR));
+    PWSTR cursor;
+    BOOL copied = FALSE;
+
+    if (!data)
+        return FALSE;
+    if (cursor = GlobalLock(data))
+    {
+        for (ULONG i = 0; i < Count; i++)
+        {
+            if (i)
+            {
+                *cursor++ = L'\r';
+                *cursor++ = L'\n';
+            }
+            PhPrintUInt32(cursor, Targets[i].Pid);
+            cursor += PhCountStringZ(cursor);
+        }
+        GlobalUnlock(data);
+
+        if (OpenClipboard(Owner))
+        {
+            if (EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, data))
+            {
+                data = NULL; // Ownership transferred to the clipboard.
+                copied = TRUE;
+            }
+            if (!CloseClipboard())
+                copied = FALSE;
+        }
+    }
+    if (data)
+        GlobalFree(data);
+    return copied;
+}
+
+BOOL WINAPI SiDashboardProcessMenu(HWND Owner, const SI_DASH_TARGET* Targets, ULONG Count, POINT ScreenPoint)
+{
+    HMENU menu;
+    ULONG command;
+    DWORD error;
+    PPH_PROCESS_ITEM* items;
+    ULONG used = 0;
+
+    if (!IsWindow(Owner) || !Targets || !Count || Count > ULONG_MAX / ((PH_INT32_STR_LEN_1 + 2) * sizeof(WCHAR)))
+        return FALSE;
+    if (!(menu = CreatePopupMenu()))
+        return FALSE;
+
+    if ((Count == 1 && (
+        !AppendMenuW(menu, MF_STRING, ID_PROCESS_PROPERTIES, L"属性(&P)") ||
+        !AppendMenuW(menu, MF_STRING, ID_PROCESS_OPENFILELOCATION, L"打开文件所在位置(&O)"))) ||
+        !AppendMenuW(menu, MF_STRING, ID_PROCESS_COPY, Count == 1 ? L"复制 PID(&C)" : L"复制全部 PID(&C)") ||
+        !AppendMenuW(menu, MF_SEPARATOR, 0, NULL) ||
+        !AppendMenuW(menu, MF_STRING, ID_PROCESS_TERMINATE, Count == 1 ? L"结束进程(&E)…" :
+            PhaFormatString(L"结束所选应用的 %lu 个进程(&E)…", Count)->Buffer))
+    {
+        DestroyMenu(menu);
+        return FALSE;
+    }
+
+    SetLastError(ERROR_SUCCESS);
+    command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON,
+        ScreenPoint.x, ScreenPoint.y, 0, Owner, NULL);
+    error = GetLastError();
+    if (!DestroyMenu(menu) || !IsWindow(Owner))
+        return FALSE;
+    if (!command)
+    {
+        // Cancellation also returns zero. Nested messages can leave unrelated
+        // last-error values behind, so only report explicit popup failures.
+        return error != ERROR_POPUP_ALREADY_ACTIVE && error != ERROR_INVALID_MENU_HANDLE &&
+            error != ERROR_INVALID_WINDOW_HANDLE && error != ERROR_NOT_ENOUGH_MEMORY && error != ERROR_OUTOFMEMORY;
+    }
+
+    // Resolve the entire selection after the menu's nested message loop. For
+    // termination, retain each verified QueryHandle via its item until SI has
+    // finished confirmation, any elevation prompt and its PID-based operation.
+    items = PhAllocate(sizeof(PPH_PROCESS_ITEM) * Count);
+    for (; used < Count; used++)
+    {
+        NTSTATUS status = PhpDashboardReferenceTarget(&Targets[used], command == ID_PROCESS_TERMINATE, &items[used]);
+        if (!NT_SUCCESS(status))
+        {
+            if (status == STATUS_INVALID_CID)
+                PhShowMessage(Owner, MB_OK | MB_ICONWARNING, L"PID %lu 的原进程已退出或已更换。请重新选择。", Targets[used].Pid);
+            else
+                PhShowStatus(Owner, PhaFormatString(L"无法核实 PID %lu 的进程身份，已取消操作。", Targets[used].Pid)->Buffer, status, 0);
+            goto Cleanup;
+        }
+    }
+
+    switch (command)
+    {
+    case ID_PROCESS_PROPERTIES:
+        PhMwpShowProcessProperties(items[0]);
+        break;
+    case ID_PROCESS_OPENFILELOCATION:
+        {
+            PPH_STRING fileName;
+            NTSTATUS status = PhGetProcessItemFileNameWin32(items[0], &fileName);
+            if (NT_SUCCESS(status))
+            {
+                PhShellExecuteUserString(Owner, SETTING_FILE_BROWSE_EXECUTABLE, PhGetString(fileName),
+                    FALSE, L"请检查文件资源管理器的路径设置。");
+                PhDereferenceObject(fileName);
+            }
+            else
+                PhShowStatus(Owner, L"无法定位进程文件。", status, 0);
+        }
+        break;
+    case ID_PROCESS_COPY:
+        if (!PhpDashboardCopyPids(Owner, Targets, Count))
+            PhShowMessage(Owner, MB_OK | MB_ICONERROR, L"无法将 PID 复制到剪贴板。");
+        break;
+    case ID_PROCESS_TERMINATE:
+        if (PhGetIntegerSetting(SETTING_ENABLE_WARNINGS) ||
+            PhShowMessage(Owner, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2,
+                L"确定结束%s吗？未保存的数据将丢失，结束关键进程可能导致系统关机。",
+                Count == 1 ? PhaFormatString(L" %s（PID %lu）", items[0]->ProcessName->Buffer, Targets[0].Pid)->Buffer :
+                    PhaFormatString(L"所选应用的 %lu 个进程", Count)->Buffer) == IDYES)
+            PhUiTerminateProcesses(Owner, items, Count);
+        break;
+    }
+
+Cleanup:
+    PhDereferenceObjects(items, used);
+    PhFree(items);
+    return TRUE;
 }
 
 // Called at the end of a provider tick, on the provider thread. No sensor,

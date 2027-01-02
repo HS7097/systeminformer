@@ -285,6 +285,53 @@ void Panel::menu(bool storage, Rect anchor)
     reload();
 }
 
+bool Panel::processMenu(UINT msg, POINT point)
+{
+    Hit row;
+    if (msg==WM_RBUTTONUP)
+    {
+        row=std::exchange(pressedRow,{});
+        if (!row.targets) return true;
+        if (!ReleaseCapture()) return false;
+    }
+    if (runtimeError || dragging!=Action::None) return true;
+
+    const bool keyboard=msg==WM_CONTEXTMENU && point.x==-1 && point.y==-1;
+    if (msg==WM_CONTEXTMENU && !keyboard && !ScreenToClient(hwnd,&point)) return false;
+    const int x=MulDiv(point.x,96,dpi), y=MulDiv(point.y,96,dpi);
+    if (row.targets)
+    {
+        // Releasing outside the pressed row cancels; a re-sort cannot redirect the click.
+        if (!row.r.contains(x,y)) return true;
+    }
+    else
+    {
+        // The full row includes the expander and comparison button for right clicks.
+        for (const auto& item:hits)
+            if (item.targets && (keyboard ? item.id==selected : item.r.contains(x,y)))
+            {
+                row=item;
+                break;
+            }
+        if (!row.targets) return true;
+    }
+
+    selected=row.id;
+    SetFocus(hwnd);
+    redraw();
+    if (msg==WM_RBUTTONDOWN || msg==WM_RBUTTONDBLCLK)
+    {
+        SetCapture(hwnd);
+        if (GetCapture()!=hwnd) return false;
+        pressedRow=std::move(row);
+        return true;
+    }
+
+    if (keyboard) point={MulDiv(row.r.midX(),dpi,96),MulDiv(row.r.midY(),dpi,96)};
+    return ClientToScreen(hwnd,&point) &&
+        SiDashboardProcessMenu(hwnd,row.targets->data(),static_cast<ULONG>(row.targets->size()),point);
+}
+
 void Panel::setCursor(size_t pos)
 {
     if (history.frames.empty()) return;
@@ -584,6 +631,15 @@ LRESULT Panel::message(UINT msg, WPARAM wp, LPARAM lp)
             redraw();
         }
         return 0;
+    case WM_CONTEXTMENU:
+        if (reinterpret_cast<HWND>(wp)!=hwnd) break;
+        [[fallthrough]];
+    case WM_RBUTTONDOWN:
+    case WM_RBUTTONDBLCLK:
+    case WM_RBUTTONUP:
+        if (!processMenu(msg,{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)}))
+            MessageBoxW(hwnd,L"无法打开进程菜单，请重试。",L"监控面板",MB_ICONERROR);
+        return 0;
     case WM_LBUTTONDBLCLK:
     case WM_LBUTTONDOWN:
         {
@@ -599,7 +655,10 @@ LRESULT Panel::message(UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case WM_CAPTURECHANGED:
     case WM_CANCELMODE:
-        dragging=Action::None;redraw();return 0;
+        pressedRow={};
+        dragging=Action::None;
+        redraw();
+        break; // DefWindowProc releases capture on WM_CANCELMODE.
     case WM_KEYDOWN:
         key(wp);return 0;
     }

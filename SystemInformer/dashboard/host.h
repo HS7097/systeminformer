@@ -15,6 +15,7 @@ typedef struct _SI_DASH_ROW
     PCWSTR Description;
     ULONG Icon;
     ULONG Threads;
+    ULONG Handles;
     FLOAT Cpu;
     ULONG64 PrivateBytes;
     ULONG64 WorkingSet;

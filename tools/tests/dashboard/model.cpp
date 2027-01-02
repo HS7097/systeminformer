@@ -102,6 +102,71 @@ static void replay()
     assert(h.frames.size() == 1 && !known(h.frames.back().get(group)->io));
 }
 
+static void memoryAndHandles()
+{
+    // A legacy profile with PID, GPU, I/O and threads hidden keeps those choices.
+    const auto upgraded = restoreColumns(0x95);
+    const auto added = columnBit(Column::WorkingSet) | columnBit(Column::Handles);
+    assert(upgraded == (ColumnsV2 | added | columnBit(Column::Name) | columnBit(Column::Cpu) |
+        columnBit(Column::PrivateBytes) | columnBit(Column::Description)));
+    assert(restoreColumns(upgraded & ~added) == (upgraded & ~added));
+    assert(restoreColumns(0xff) == DefaultColumns);
+
+    Capture sample;
+    sample.time = 1000;
+    sample.system.ram = 768 * MiB;
+    sample.system.ramTotal = 1024 * MiB;
+    sample.system.commit = 2048 * MiB;
+    sample.system.commitLimit = 4096 * MiB;
+    sample.system.handles = 3000;
+    auto editor = task(11, 100, L"Editor.exe", 0);
+    editor.load.resident = 64 * MiB;
+    editor.load.commit = 320 * MiB;
+    editor.load.handles = 20;
+    auto worker = task(12, 101, L"Worker.exe", 0);
+    worker.parent = editor.pid;
+    worker.load.resident = 192 * MiB;
+    worker.load.commit = 192 * MiB;
+    worker.load.handles = 80;
+    // A child from another installation isn't part of the application's totals.
+    auto other = task(13, 102, L"Editor.exe", 0);
+    other.parent = editor.pid;
+    other.path = L"\\Device\\Other\\Editor.exe";
+    other.load.resident = 128 * MiB;
+    other.load.commit = 768 * MiB;
+    other.load.handles = 90;
+    sample.processes = {editor, worker, other};
+
+    History h;
+    h.push(sample);
+    const auto group = h.rows.at(h.processes).id;
+    const auto& tick = h.frames.back();
+    const auto& load = tick.loads.at(group);
+    assert(columnValue(Column::WorkingSet, load) == 256 * MiB);
+    assert(columnValue(Column::PrivateBytes, load) == 512 * MiB);
+    assert(columnValue(Column::Handles, load) == 100);
+    assert(tick.total({Chart::Memory}) == 75 && tick.application(group, {Chart::Memory}) == 25);
+    assert(tick.total({Chart::Commit}) == 50 && tick.application(group, {Chart::Commit}) == 12.5);
+    assert(tick.total({Chart::Handles}) == 3000 && tick.application(group, {Chart::Handles}) == 100);
+    auto rows = h.filter(true, L"", Column::WorkingSet, true, {group});
+    assert(rows.size() == 4 && h.rows[rows[0]].id == group && h.rows[rows[1]].pid == worker.pid);
+    rows = h.filter(true, L"", Column::PrivateBytes, true, {});
+    assert(h.rows[rows.at(0)].pid == other.pid);
+    rows = h.filter(true, L"", Column::Handles, true, {});
+    assert(h.rows[rows.at(0)].id == group);
+    rows = h.filter(false, L"", Column::Handles, false, {});
+    assert(h.rows[rows.at(0)].pid == editor.pid && h.rows[rows.at(2)].pid == other.pid);
+
+    sample.time += 1000;
+    sample.system.commitLimit = 0;
+    sample.system.handles = Missing;
+    for (auto& process : sample.processes) process.load.handles = Missing;
+    h.push(sample);
+    const auto& unavailable = h.frames.back();
+    assert(!known(unavailable.total({Chart::Commit})) && !known(unavailable.application(group, {Chart::Commit})));
+    assert(!known(unavailable.total({Chart::Handles})) && !known(unavailable.application(group, {Chart::Handles})));
+}
+
 static void sensors()
 {
     auto values = parseCsv(L"Time,\"CPU, package|CPU 封装功率 [W]\",GPU 功率 [W],Core 3 频率 (perf #4) [MHz],显存频率 [MHz]",
@@ -142,6 +207,7 @@ int main()
 {
     sensors();
     colors();
+    memoryAndHandles();
     replay();
-    std::cout << "Grouping, rates, attribution, filtering, PID reuse, history: pass\n";
+    std::cout << "Grouping, rates, attribution, filtering, PID reuse, history, memory, handles and columns: pass\n";
 }

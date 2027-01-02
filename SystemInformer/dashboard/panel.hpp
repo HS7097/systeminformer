@@ -33,6 +33,13 @@ struct Hit
     std::shared_ptr<const std::vector<SI_DASH_TARGET>> targets;
 };
 
+// Match the navigation order to the cards, keeping both memory measurements adjacent.
+inline constexpr std::array ChartOrder{
+    Chart::Cpu, Chart::Gpu, Chart::Memory, Chart::Commit,
+    Chart::Disk, Chart::Network, Chart::Power, Chart::Handles
+};
+static_assert(ChartOrder.size()==static_cast<size_t>(Chart::Count));
+
 struct Layer
 {
     Id id;
@@ -57,6 +64,28 @@ struct Layout
     int width = 0, height = 0, stripe = 46, header = 31, row = 30;
     int top = 0, listHeight = 0, divider = 0, visibleRows = 0;
     int margin = 14, cardTop = 0, bottom = 0;
+};
+
+struct TableColumn
+{
+    Column id;
+    PCWSTR title;
+    int width, narrow;
+    Chart chart = Chart::Count;
+    double scale = 0;
+};
+
+inline constexpr TableColumn TableColumns[] = {
+    {Column::Name, L"名称", 0, 0},
+    {Column::Pid, L"PID", 74, 70},
+    {Column::Cpu, L"CPU", 80, 70, Chart::Cpu, 10},
+    {Column::Gpu, L"GPU", 80, 70, Chart::Gpu, 20},
+    {Column::WorkingSet, L"内存", 96, 88, Chart::Memory, 8192*MiB},
+    {Column::PrivateBytes, L"私有字节", 105, 90, Chart::Commit, 8192*MiB},
+    {Column::Io, L"I/O 速率", 106, 102, Chart::Disk, 50*MiB},
+    {Column::Threads, L"线程", 64, 60},
+    {Column::Handles, L"句柄数", 77, 72, Chart::Handles, 4096},
+    {Column::Description, L"说明", 140, 126}
 };
 
 class Panel
@@ -115,6 +144,7 @@ public:
     void update();
     void reload();
     void chooseCsv();
+    void setColumns(unsigned columns);
     void menu(bool storage, Rect anchor);
     bool processMenu(UINT msg, POINT point);
     void toggle(Id id);

@@ -192,37 +192,46 @@ void Panel::table(Canvas& g)
     g.fill({0,area.stripe,w,1},t.line);
     g.fill({0,top-1,w,1},t.line);
 
-    // Keep key measurements available on small windows. Only visible rows are drawn.
-    int widths[8]={200,76,94,94,111,114,64,210};
-    if (right<970) widths[7]=0;
-    if (right<850) { widths[6]=0; widths[2]=76; widths[3]=76; }
-    if (right<710) widths[5]=0;
-    if (right<555) {widths[1]=0;widths[4]=83;}
+    // Fit the enabled columns, keeping the current sort key and the working set
+    // visible as the window narrows. Temporary omissions never change the mask.
+    std::array<int,static_cast<size_t>(Column::Count)> widths{};
+    auto columnWidth=[&](Column id) -> int& { return widths[static_cast<size_t>(id)]; };
+    const int padding=right<850?6:10;
     int remaining=right;
-    for (int col=1;col<8;++col)
+    for (const auto& column:TableColumns)
     {
-        if (!(prefs.Columns & (1u<<col))) widths[col]=0;
-        remaining-=widths[col];
+        if (!(prefs.Columns & columnBit(column.id))) continue;
+        columnWidth(column.id)=right<850?column.narrow:column.width;
+        remaining-=columnWidth(column.id);
     }
-    widths[0]=remaining;
-    if (widths[7] && remaining>320)
+    const int minName=std::clamp(right/4,136,188);
+    for (auto id:{Column::Description,Column::Threads,Column::Io,Column::Pid,
+        Column::Handles,Column::Gpu,Column::PrivateBytes,Column::Cpu})
+    {
+        if (remaining>=minName) break;
+        if (id!=order) remaining+=std::exchange(columnWidth(id),0);
+    }
+    if (columnWidth(Column::Description) && remaining>320)
     {
         int extra=(remaining-320)/2;
-        widths[7]+=extra;
-        widths[0]-=extra;
+        columnWidth(Column::Description)+=extra;
+        remaining-=extra;
     }
-    PCWSTR names[]={grouped?L"应用名称":L"进程名称",L"PID",L"CPU",L"GPU",L"私有字节",L"I/O 速率",L"线程",L"说明"};
+    const int nameWidth=remaining;
+    columnWidth(Column::Name)=nameWidth;
     int x=0;
-    for (int i=0;i<8;++i)
+    for (const auto& column:TableColumns)
     {
-        if (!widths[i]) continue;
-        Rect r{x,area.stripe+1,widths[i],area.header-2};
-        bool sorted=order==static_cast<Column>(i);
+        const auto id=column.id;
+        if (!columnWidth(id)) continue;
+        Rect r{x,area.stripe+1,columnWidth(id),area.header-2};
+        bool sorted=order==id;
         if (sorted) g.fill(r,t.tint);
-        Text name=names[i];
+        Text name=id==Column::Name?(grouped?L"应用名称":L"进程名称"):column.title;
         if (sorted) name+=descending?L" ↓":L" ↑";
-        g.text(r.inset(10,0),name,sorted?t.accent:t.muted,12,sorted,!i || i==7?DT_LEFT:DT_RIGHT);
-        hit(r,Action::Header,0,i);
+        g.text(r.inset(padding,0),name,sorted?t.accent:t.muted,12,sorted,
+            id==Column::Name || id==Column::Description?DT_LEFT:DT_RIGHT);
+        hit(r,Action::Header,0,static_cast<int>(id));
         x+=r.w;
     }
     if (history.frames.empty() || visible.empty())
@@ -275,43 +284,44 @@ void Panel::table(Canvas& g)
         start+=25;
         Text title=row.name;
         if (row.children.size()>1) title+=L" ("+std::to_wstring(row.children.size())+L")";
-        g.text({start,y,widths[0]-start-32,area.row},title,track?track->pen(light()):t.ink,13,row.isGroup());
+        g.text({start,y,nameWidth-start-32,area.row},title,track?track->pen(light()):t.ink,13,row.isGroup());
         if (hot || comparing || track)
         {
-            Rect check{widths[0]-29,y,28,area.row};
+            Rect check{nameWidth-29,y,28,area.row};
             if (track) g.point(check.midX(),check.midY(),track->pen(light()),track->shape,5);
             else g.text(check,L"＋",t.accent,15,true,DT_CENTER);
             hit(check,Action::CompareRow,row.id);
         }
 
-        x=widths[0];
-        for (int i=1;i<8;++i)
+        x=nameWidth;
+        for (const auto& column:TableColumns)
         {
-            if (!widths[i]) continue;
-            Rect r{x,y,widths[i],area.row};
+            const auto id=column.id;
+            if (id==Column::Name || !columnWidth(id)) continue;
+            Rect r{x,y,columnWidth(id),area.row};
             Text text;
-            if (i==1) text=row.pid?std::to_wstring(row.pid):L"—";
-            else if (i==6) text=std::to_wstring(load.threads);
-            else if (i==7) text=row.description;
+            if (id==Column::Pid) text=row.pid?std::to_wstring(row.pid):L"—";
+            else if (id==Column::Threads) text=std::to_wstring(load.threads);
+            else if (id==Column::Description) text=row.description;
             else
             {
-                auto value=columnValue(static_cast<Column>(i),load);
+                auto value=columnValue(id,load);
                 if (!known(value)) text=L"—";
-                else if (i==2 || i==3) text=value<.005?L"0%":percent(value,2);
-                else text=bytes(value,i==5);
-                const double ranges[]={10,20,8192*MiB,50*MiB};
-                if (value>0)
+                else if (id==Column::Cpu || id==Column::Gpu) text=value<.005?L"0%":percent(value,2);
+                else if (id==Column::Handles) text=digits(value,0);
+                else text=bytes(value,id==Column::Io);
+                if (value>0 && column.scale>0)
                 {
-                    int width=int((r.w-12)*std::min(1.,value/ranges[i-2]));
+                    int width=int((r.w-12)*std::min(1.,value/column.scale));
                     if (width>1)
                     {
-                        Rgb fill=blend(bg,t.plots[i-2],light()?.13:.22);
+                        Rgb fill=blend(bg,t.plots[static_cast<size_t>(column.chart)],light()?.13:.22);
                         g.box({r.right()-6-width,y+4,width,area.row-8},fill,fill,3);
                     }
                 }
             }
-            bool secondary=i==1 || i==7 || text==L"—" || text==L"0%";
-            g.text(r.inset(10,0),text,secondary?t.muted:t.ink,13,false,i==7?DT_LEFT:DT_RIGHT);
+            bool secondary=id==Column::Pid || id==Column::Description || text==L"—" || text==L"0%";
+            g.text(r.inset(padding,0),text,secondary?t.muted:t.ink,13,false,id==Column::Description?DT_LEFT:DT_RIGHT);
             x+=r.w;
         }
     }
@@ -352,7 +362,7 @@ void Panel::compareBar(Canvas& g)
     left+=101;
     if (layers.empty())
     {
-        g.text({left,y,right-left,42},comparing?L"点选上方多行加入对比":L"选取应用或 PID，叠加六张图",t.muted,12);
+        g.text({left,y,right-left,42},comparing?L"点选上方多行加入对比":L"选取应用或 PID，叠加八张图",t.muted,12);
         return;
     }
     button(g,{right-27,y+7,27,28},L"×",Action::Clear);

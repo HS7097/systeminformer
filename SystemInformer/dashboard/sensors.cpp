@@ -8,6 +8,7 @@
 #include <iphlpapi.h>
 #include <netioapi.h>
 #include <powrprof.h>
+#include <psapi.h>
 #include <dxgi1_2.h>
 #include <pdh.h>
 #include <pdhmsg.h>
@@ -24,6 +25,7 @@
 #pragma comment(lib, "dxgi.lib")
 #pragma comment(lib, "iphlpapi.lib")
 #pragma comment(lib, "powrprof.lib")
+#pragma comment(lib, "psapi.lib")
 
 namespace dashboard
 {
@@ -658,6 +660,20 @@ void Sensors::collect(Capture& frame, const SensorOptions& options)
         s.ramTotal = static_cast<double>(mem.ullTotalPhys);
         s.ram = static_cast<double>(mem.ullTotalPhys - mem.ullAvailPhys);
     }
+    PERFORMANCE_INFORMATION perf{};
+    perf.cb = sizeof(perf);
+    if (GetPerformanceInfo(&perf, perf.cb))
+    {
+        s.handles = perf.HandleCount;
+        if (perf.PageSize && perf.CommitLimit)
+        {
+            const double pageSize = static_cast<double>(perf.PageSize);
+            s.commit = static_cast<double>(perf.CommitTotal) * pageSize;
+            s.commitLimit = static_cast<double>(perf.CommitLimit) * pageSize;
+        }
+        else status(s, L"系统页大小或提交上限不可用");
+    }
+    else status(s, L"无法读取系统提交量和句柄数，错误 " + std::to_wstring(GetLastError()));
     impl->network.read(frame);
     const auto& a = impl->adapter;
     s.gpuName = a.name;

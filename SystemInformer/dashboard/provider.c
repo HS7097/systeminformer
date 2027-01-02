@@ -279,6 +279,7 @@ static VOID NTAPI PhpDashboardCapture(
         row->Icon = (ULONG)item->SmallIconIndex;
         row->Cpu = item->CpuUsage;
         row->Threads = item->NumberOfThreads;
+        row->Handles = item->NumberOfHandles;
         row->PrivateBytes = item->VmCounters.PrivateUsage;
         row->WorkingSet = item->WorkingSetPrivateSize;
         row->Read = item->IoCounters.ReadTransferCount;

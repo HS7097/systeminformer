@@ -51,6 +51,9 @@ static Capture fixture(int step, Millis start)
     s.gpu=29+11*std::sin(1.6*angle)+7*std::cos(3.1*angle);
     s.ramTotal=32768*MiB;
     s.ram=(15000+step*30+300*std::sin(angle))*MiB;
+    s.commitLimit=49152*MiB;
+    s.commit=(25000+step*16+1100*std::cos(angle*.55))*MiB;
+    s.handles=25000+step*6+std::round(800*std::sin(angle));
     s.vramTotal=8192*MiB;
     s.vram=(3800+850*std::cos(angle))*MiB;
     s.cpuMHz=4030+320*std::cos(angle);
@@ -84,8 +87,9 @@ static Capture fixture(int step, Millis start)
         p.icon=1+i%4;
         p.load.cpu=i<4?s.cpu*.08:i<6?s.cpu*.22:0.016;
         p.load.gpu=i<4?s.gpu*.06:i<6?s.gpu*.30:0.;
-        p.load.resident=(i<6?516.:3.)*MiB;
-        p.load.commit=(i<6?800.:4.)*MiB;
+        p.load.resident=(i<4?516.:i<6?684.:3.)*MiB;
+        p.load.commit=(i<4?800.:i<6?2200.+step*2:4.)*MiB;
+        p.load.handles=i<4?210:i<6?1300+step:8;
         p.load.vram=i<6?s.vram*.1:0;
         p.load.threads=4;
         p.counters.diskValid=p.counters.netValid=true;
@@ -209,6 +213,7 @@ static int testWindow()
     SI_DASH_SETTINGS saved{};
     SiDashboardSettings(instance,&saved);
     assert(panel.source == saved.SensorCsv);
+    assert(saved.Columns==DefaultColumns);
     panel.source.clear();
     SiDashboardSettings(instance,&saved);
     assert(saved.SensorCsv && !*saved.SensorCsv);
@@ -234,6 +239,28 @@ static int testWindow()
         SendMessageW(child,WM_LBUTTONUP,0,MAKELPARAM(x,y));
         s.render(panel);
     };
+    auto checkCards=[&] {
+        std::set<int> kinds, rows;
+        std::vector<Rect> cards;
+        for (const auto& item:panel.hits)
+        {
+            if (item.action!=Action::Chart) continue;
+            assert(item.data>=0 && item.data<int(Chart::Count));
+            kinds.insert(item.data);
+            const auto r=item.r;
+            assert(r.x>=0 && r.right()<=panel.area.width);
+            assert(r.y>=panel.area.cardTop && r.bottom()<=panel.area.bottom);
+            for (const auto& other:cards)
+                assert(other.right()<=r.x || other.x>=r.right() || other.bottom()<=r.y || other.y>=r.bottom());
+            cards.push_back(r);
+            rows.insert(r.y);
+        }
+        assert(kinds.size()==8 && cards.size()==kinds.size());
+        if (panel.area.width>=1024) assert(rows.size()==2);
+        auto ram=find(Action::Chart,int(Chart::Memory)).r;
+        auto commit=find(Action::Chart,int(Chart::Commit)).r;
+        assert(ram.y==commit.y && ram.right()<commit.x);
+    };
     const auto initial=panel.visible.size();
     click(find(Action::Expand));
     assert(panel.visible.size()>initial);
@@ -253,7 +280,40 @@ static int testWindow()
     assert(panel.layers.size()==2);
     assert(!(panel.layers[0].dark==panel.layers[1].dark));
     assert(GetPixel(s.dc,1,1)==RGB(0,0,0));
+    checkCards();
     s.save(L"overview.png");
+    const auto editorId=panel.layers[1].id;
+    auto working=find(Action::Header,int(Column::WorkingSet));
+    assert(working.r.right()==find(Action::Header,int(Column::PrivateBytes)).r.x);
+    click(working);
+    assert(panel.order==Column::WorkingSet && panel.descending && find(Action::Row).id==editorId);
+    click(working);
+    assert(!panel.descending && find(Action::Row).id!=editorId);
+    click(find(Action::Header,int(Column::PrivateBytes)));
+    assert(panel.order==Column::PrivateBytes && find(Action::Row).id==first);
+    click(find(Action::Header,int(Column::Handles)));
+    assert(panel.order==Column::Handles && find(Action::Row).id==first);
+    panel.setColumns(DefaultColumns & ~columnBit(Column::Handles));
+    assert(panel.order==Column::Cpu && panel.descending);
+    panel.setColumns(DefaultColumns);
+    panel.reload();
+    s.render(panel);
+
+    click(find(Action::Plot,int(Chart::Commit)));
+    assert(panel.expandedChart==int(Chart::Commit));
+    s.save(L"commit.png");
+    click(find(Action::Previous));
+    assert(panel.expandedChart==int(Chart::Memory));
+    click(find(Action::Close));
+    click(find(Action::Plot,int(Chart::Handles)));
+    assert(panel.expandedChart==int(Chart::Handles));
+    s.save(L"handles.png");
+    click(find(Action::Next));
+    assert(panel.expandedChart==int(Chart::Cpu));
+    SendMessageW(child,WM_KEYDOWN,VK_LEFT,0);
+    s.render(panel);
+    assert(panel.expandedChart==int(Chart::Handles));
+    click(find(Action::Close));
     click(find(Action::Processes));
     assert(panel.visible.size()==1000);
     SetWindowTextW(panel.search,L"Editor");
@@ -399,12 +459,14 @@ static int testWindow()
     rightClick(find(Action::Row).r,{{103,103}});
     std::cout<<"Process menu hits, groups, filtering, scrolling, PID reuse and modal refresh: OK"<<std::endl;
 
-    for (auto [w,hgt]:{std::pair{800,600},std::pair{1024,720},std::pair{1920,1040}})
+    for (auto [w,hgt]:{std::pair{560,760},std::pair{800,600},std::pair{860,820},
+        std::pair{1024,720},std::pair{1920,1040}})
     {
         Surface sizes(child,w,hgt);
         sizes.render(panel);
-        assert(find(Action::Chart,int(Chart::Power)).r.bottom()<=panel.area.bottom);
+        checkCards();
     }
+    std::cout<<"Working set, private bytes, handles, eight charts and navigation: OK"<<std::endl;
     SiDashboardDestroy(instance);
     DestroyWindow(parent);
     std::cout<<"Native UI, overlays, scale, timeline and handle checks passed"<<std::endl;

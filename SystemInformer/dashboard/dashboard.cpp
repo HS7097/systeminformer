@@ -62,7 +62,7 @@ Panel::Panel(const SI_DASH_SETTINGS& settings) : prefs(settings)
     prefs.SensorCsv = nullptr;
     if (prefs.Split < 20 || prefs.Split > 80) prefs.Split = 50;
     if (prefs.Span != 30 && prefs.Span != 60 && prefs.Span != 120) prefs.Span = 60;
-    prefs.Columns = (prefs.Columns & 255) | 1;
+    setColumns(prefs.Columns);
     Gdiplus::GdiplusStartupInput init;
     if (Gdiplus::GdiplusStartup(&gdiplus, &init, nullptr) != Gdiplus::Ok)
         throw std::runtime_error("GDI+ unavailable");
@@ -103,7 +103,7 @@ void Panel::update()
         const bool firstFrame = history.frames.empty();
         history.push(std::move(*sample));
         if (firstFrame)
-            SetWindowTextW(hwnd, L"监控面板 · 应用、CPU、显卡、内存、磁盘、网络与功耗");
+            SetWindowTextW(hwnd, L"监控面板 · 应用、CPU、显卡、内存、已提交、磁盘、网络、功耗与句柄数");
         auto& current = history.frames.back();
         if (drive != AllDisks && !current.system.drive(drive)) drive = AllDisks;
         if (selectedCore >= 0 && static_cast<size_t>(selectedCore) >= current.system.cores.size())
@@ -222,6 +222,16 @@ void Panel::chooseCsv()
         MessageBoxW(hwnd,L"打开传感器日志选择器失败。",L"监控面板",MB_ICONERROR);
 }
 
+void Panel::setColumns(unsigned columns)
+{
+    prefs.Columns = restoreColumns(columns);
+    if (!(prefs.Columns & columnBit(order)))
+    {
+        order = (prefs.Columns & columnBit(Column::Cpu)) ? Column::Cpu : Column::Name;
+        descending = order == Column::Cpu;
+    }
+}
+
 void Panel::menu(bool storage, Rect anchor)
 {
     HMENU popup = CreatePopupMenu();
@@ -240,8 +250,12 @@ void Panel::menu(bool storage, Rect anchor)
     }
     else
     {
-        static constexpr PCWSTR names[] = {L"名称",L"PID",L"CPU",L"GPU",L"私有字节",L"I/O 速率",L"线程",L"说明"};
-        for (unsigned i=1;i<ARRAYSIZE(names);++i) add(i,names[i],(prefs.Columns & (1u<<i))!=0);
+        for (const auto& column : TableColumns)
+        {
+            if (column.id == Column::Name) continue;
+            add(static_cast<UINT>(column.id), column.id == Column::WorkingSet ? L"内存（私有工作集）" : column.title,
+                (prefs.Columns & columnBit(column.id)) != 0);
+        }
         add(20,L"重置显示列");
         AppendMenuW(popup,MF_SEPARATOR,0,nullptr);
         add(21,L"紧凑行距",prefs.Compact!=0);
@@ -264,17 +278,9 @@ void Panel::menu(bool storage, Rect anchor)
         if (i < drives.size()) drive = drives[i].number;
         configure();
     }
-    else if (command >= 1 && command < 8)
-    {
-        prefs.Columns ^= 1u << command;
-        if (!(prefs.Columns & (1u << static_cast<unsigned>(order))))
-        {
-            order = Column::Cpu;
-            if (!(prefs.Columns & (1u<<2))) order = Column::Name;
-            descending = order == Column::Cpu;
-        }
-    }
-    else if (command == 20) prefs.Columns = 255;
+    else if (command >= 1 && command < static_cast<int>(Column::Count))
+        setColumns(prefs.Columns ^ (1u << command));
+    else if (command == 20) setColumns(DefaultColumns);
     else if (command == 21) prefs.Compact = !prefs.Compact;
     else if (command == 22) setLight(!light());
     else if (command == 23) { chartsOnly = false; prefs.Split = 50; }
@@ -460,7 +466,14 @@ void Panel::act(Hit h, int x, int y)
             static const Column cols[] = {Column::Cpu,Column::Gpu,Column::PrivateBytes,Column::Io};
             detailColumn = cols[h.data];
         }
-        else expandedChart=(expandedChart+(h.action==Action::Next?1:5))%6;
+        else
+        {
+            auto current=std::find(ChartOrder.begin(),ChartOrder.end(),static_cast<Chart>(expandedChart));
+            if (current==ChartOrder.end()) throw std::logic_error("Unknown dashboard chart");
+            const auto index=static_cast<size_t>(current-ChartOrder.begin());
+            const auto step=h.action==Action::Next?1:ChartOrder.size()-1;
+            expandedChart=int(ChartOrder[(index+step)%ChartOrder.size()]);
+        }
         break;
     case Action::Properties:
         if (auto r = history.find(h.id); !r || !r->pid || !SiDashboardProperties(r->pid,r->created))
@@ -742,6 +755,7 @@ extern "C" void WINAPI SiDashboardPublish(void* context, const SI_DASH_ROW* rows
             p.description=raw.Description;p.path=raw.FileName;
             p.load.cpu=raw.Cpu*100.;
             p.load.threads=raw.Threads;
+            p.load.handles=raw.Handles;
             p.load.commit=static_cast<double>(raw.PrivateBytes);
             p.load.resident=static_cast<double>(raw.WorkingSet);
             p.counters={raw.Read,raw.Write,raw.DiskRead,raw.DiskWrite,raw.Received,raw.Sent,

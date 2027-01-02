@@ -5,7 +5,8 @@ namespace dashboard
 {
 namespace
 {
-constexpr PCWSTR names[] = {L"处理器",L"显卡",L"内存",L"磁盘",L"网络",L"功耗"};
+constexpr PCWSTR names[] = {L"处理器",L"显卡",L"内存",L"磁盘",L"网络",L"功耗",L"已提交",L"句柄数"};
+static_assert(ARRAYSIZE(names)==ChartOrder.size());
 struct Line
 {
     Rgb ink;
@@ -17,6 +18,7 @@ struct Line
 
 Text valueFor(Chart type, double value)
 {
+    if (type==Chart::Handles) return digits(value,0);
     if (type==Chart::Power) return unit(value,L" W");
     if (type==Chart::Disk || type==Chart::Network) return bytes(value,true);
     return percent(value);
@@ -173,6 +175,12 @@ Readout reading(const Tick& f, View view)
         s.first=bytes(m.ram)+L" / "+bytes(m.ramTotal);
         if (known(m.ram)) s.second=L"可用 "+bytes(m.ramTotal-m.ram);
         break;
+    case Chart::Commit:
+        s.first=bytes(m.commit)+L" / "+bytes(m.commitLimit);
+        if (known(m.commit) && known(m.commitLimit)) s.second=L"余量 "+bytes(m.commitLimit-m.commit);
+        break;
+    case Chart::Handles:
+        break;
     case Chart::Disk:
         if (const auto* disk=m.drive(view.drive))
         {
@@ -190,6 +198,7 @@ Readout reading(const Tick& f, View view)
         s.second=L"GPU "+unit(m.gpuWatts,L" W");
         if (!known(total)) s.value=L"暂无合计";
         break;
+    case Chart::Count: throw std::logic_error("Unknown dashboard chart");
     }
     return s;
 }
@@ -208,7 +217,8 @@ Text appReadout(const Tick& tick, Id id, View view)
 {
     const Usage* u=tick.get(id);
     if (!u) return L"无样本";
-    if (view.chart==Chart::Memory) return bytes(u->resident);
+    if (view.chart==Chart::Memory) return bytes(columnValue(Column::WorkingSet,*u));
+    if (view.chart==Chart::Commit) return bytes(columnValue(Column::PrivateBytes,*u));
     if (view.chart==Chart::Gpu && view.memory) return bytes(u->vram);
     const auto value=tick.application(id,view);
     if (known(value) && (view.chart==Chart::Power || (view.chart==Chart::Cpu && view.core>=0)))
@@ -226,23 +236,30 @@ size_t Panel::point() const
 
 void Panel::charts(Canvas& g)
 {
-    const int gap=area.width>=950?11:6;
-    int cols=area.width>=730?3:2;
-    int rows=6/cols;
-    int width=area.width-2*area.margin+gap;
-    int height=area.bottom-area.cardTop;
-    for (int i=0;i<6;++i)
+    const int height=area.bottom-area.cardTop;
+    const int gap=height<125?3:area.width>=950?11:6;
+    const int width=area.width-2*area.margin+gap;
+    const int cols=area.width>=940 || (area.width>=800 && height<265) || height<120 ? 4 :
+        area.width>=670 || height<175 ? 3 : 2;
+    const int count=int(ChartOrder.size());
+    const int rows=(count+cols-1)/cols;
+    int index=0;
+    for (int row=0;row<rows;++row)
     {
-        int col=i%cols,row=i/cols;
-        Rect r{area.margin+width*col/cols,area.cardTop+height*row/rows,
-            width*(col+1)/cols-width*col/cols-gap,height*(row+1)/rows-height*row/rows-gap};
-        chart(g,r,viewFor(static_cast<Chart>(i)),false);
+        // In three-column layouts the wider first row gives the CPU/GPU controls room.
+        int n=row==0?count-(rows-1)*cols:cols;
+        for (int col=0;col<n;++col)
+        {
+            Rect r{area.margin+width*col/n,area.cardTop+height*row/rows,
+                width*(col+1)/n-width*col/n-gap,height*(row+1)/rows-height*row/rows-gap};
+            chart(g,r,viewFor(ChartOrder[index++]),false);
+        }
     }
 }
 
 void Panel::chart(Canvas& g, Rect r, View view, bool large)
 {
-    if (r.h<22 || r.w<100) return;
+    if (r.h<22 || r.w<85) return;
     auto k=view.chart;
     const int kind=int(k);
     auto& t=g.theme;
@@ -251,6 +268,17 @@ void Panel::chart(Canvas& g, Rect r, View view, bool large)
     {
         g.box(r,t.paper,r.contains(mouseX,mouseY)?blend(primary,t.line,.5):t.line,9);
         hit(r,Action::Chart,0,kind);
+        if (r.h<38 || r.w<150)
+        {
+            Text label=names[kind];
+            if (!history.frames.empty())
+            {
+                auto value=valueFor(k,history.frames[point()].total(view));
+                if (g.width(label+L"  "+value,11,true)<=r.w-8) label+=L"  "+value;
+            }
+            g.text(r.inset(4,0),label,primary,11,true,DT_CENTER);
+            return;
+        }
     }
     auto inner=r.inset(r.w>340?13:8,r.h>120?9:4);
     const int y=inner.y;
@@ -278,6 +306,8 @@ void Panel::chart(Canvas& g, Rect r, View view, bool large)
     auto& f=history.frames[point()];
     auto& system=f.system;
     auto info=reading(f,view);
+    if ((k==Chart::Memory || k==Chart::Commit) && !layers.empty() && inner.w>=250)
+        info.value=L"全机 "+info.value;
     if (k==Chart::Disk && !system.disks.empty())
     {
         Text title=L"全部";
@@ -311,7 +341,9 @@ void Panel::chart(Canvas& g, Rect r, View view, bool large)
         if (auto d=system.drive(drive); d && known(d->busy)) caption=L"活动时间 "+percent(d->busy);
         else caption=L"物理磁盘";
     }
-    else if (k==Chart::Memory) caption=L"物理内存";
+    else if (k==Chart::Memory) caption=layers.empty()?L"物理内存":L"应用：私有工作集";
+    else if (k==Chart::Commit) caption=layers.empty()?L"系统提交量":L"应用：私有字节";
+    else if (k==Chart::Handles) caption=L"系统总数";
     else if (k==Chart::Network) caption=L"物理网卡";
     else if (known(f.total(view))) caption=L"CPU + GPU";
     else if (&f!=&history.frames.back() && known(history.frames.back().total(view)))
@@ -321,19 +353,60 @@ void Panel::chart(Canvas& g, Rect r, View view, bool large)
 
     int top=y+head;
     const int font=inner.w<325?11:12;
+    const bool counter=k==Chart::Memory || k==Chart::Commit || k==Chart::Handles;
+    if (counter)
+    {
+        const int space=right-x-g.width(info.value,valueFont,true)-6;
+        if (g.width(caption,font)>space && !layers.empty() && k!=Chart::Handles)
+            caption=k==Chart::Memory?L"私有工作集":L"私有字节";
+        g.text({x,y,space,head},caption,t.muted,font);
+    }
     bool pair=k==Chart::Network || k==Chart::Power || k==Chart::Disk;
     auto secondary=k==Chart::Power?t.plots[0]:k==Chart::Network?t.plots[1]:t.plots[2];
-    if (inner.h>=58 || large)
+    if (k!=Chart::Handles && (large || inner.h>=(counter && !layers.empty()?84:58)))
     {
-        g.text({inner.x,top,inner.w/2,18},info.first,pair?primary:t.muted,font);
-        g.text({inner.midX(),top,inner.w-inner.w/2,18},info.second,pair?secondary:t.muted,font,false,DT_RIGHT);
+        int split=counter?std::min(inner.w,g.width(info.first,font)+6):inner.w/2;
+        g.text({inner.x,top,split,18},info.first,pair?primary:t.muted,font);
+        if (!counter || g.width(info.second,font)<=inner.w-split)
+            g.text({inner.x+split,top,inner.w-split,18},info.second,pair?secondary:t.muted,font,false,DT_RIGHT);
         top+=18;
     }
     auto tracks=orderedLayers();
     int avail=right;
     View key=view;
     if (grid && hoverCore>=0) key.core=hoverCore;
-    if ((inner.h>=92 && !grid) || large)
+    auto namedValue=[&](Rect item, const Layer& layer, int size) {
+        auto ink=seriesInk(layer,t);
+        g.point(item.x+7,item.midY(),ink,layer.shape);
+        Text value=appReadout(f,layer.id,key);
+        int width=g.width(value,size,true)+8;
+        int room=item.w-18-width;
+        Text name=layer.name;
+        if (g.width(name,size)>room)
+            if (auto row=history.find(layer.id); row && !row->isGroup())
+                name=L"PID "+std::to_wstring(row->pid);
+        g.text({item.x+18,item.y,room,item.h},name,t.muted,size);
+        g.text({item.right()-width,item.y,width,item.h},value,ink,size,true,DT_RIGHT);
+    };
+    if (counter && !large)
+    {
+        // Keep the same prioritized application visible on both memory cards.
+        const int room=inner.bottom()-top-(inner.h>=132?17:0)-std::max(22,inner.h/3);
+        int count=std::min(int(tracks.size()),std::clamp(room/18,0,2));
+        for (int i=0;i<count;++i)
+        {
+            Rect item{inner.x,top,inner.w,18};
+            if (i==count-1 && count<int(tracks.size()))
+            {
+                Text extra=L"+"+std::to_wstring(tracks.size()-count);
+                g.text(item,extra,t.faint,font,false,DT_RIGHT);
+                item.w-=g.width(extra,font)+8;
+            }
+            namedValue(item,*tracks[i],font);
+            top+=18;
+        }
+    }
+    else if (!counter && ((inner.h>=92 && !grid) || large))
     {
         if (!large)
         {
@@ -363,7 +436,7 @@ void Panel::chart(Canvas& g, Rect r, View view, bool large)
     auto start=first();
     auto sample=[&](auto fn){return samples(history,start,fn);};
     int bottom=inner.bottom();
-    if (large || (!grid && inner.h>=132))
+    if (large ? bottom-top>=50 : !grid && inner.h>=132)
     {
         bottom-=17;
         g.text({inner.x,bottom,70,17},timeAt(start),t.faint,11);
@@ -373,25 +446,22 @@ void Panel::chart(Canvas& g, Rect r, View view, bool large)
                 k==Chart::Cpu||k==Chart::Gpu?L"虚线 · 频率":k==Chart::Power?L"虚线 · 估算":L"",
                 t.muted,11,false,DT_CENTER);
     }
-    if (large)
+    if (large && bottom-top>=60)
     {
         auto totals=sample([&](const Tick& tick){return tick.total(view);});
         bottom-=27;
         g.text({inner.x,bottom,inner.w,27},summary(totals,k),t.ink,13,true);
         int cols=std::max(1,inner.w/255),n=0;
-        int maxLines=std::max(1,(inner.h-130)/45);
+        int maxLines=std::min(std::max(1,(inner.h-130)/45),(bottom-top-30)/25);
         bottom-=std::min(maxLines,(int(tracks.size())+cols-1)/cols)*25;
         for (const auto* layer:tracks)
         {
             int col=n%cols,row=n/cols;
             if (row>=maxLines) break;
             Rect item{inner.x+col*inner.w/cols,bottom+row*25,inner.w/cols-4,24};
-            auto ink=seriesInk(*layer,t);
-            g.point(item.x+7,item.midY(),ink,layer->shape);
-            Text value=appReadout(f,layer->id,key);
-            auto width=g.width(value,12,true)+10;
-            g.text({item.x+18,item.y,item.w-18-width,24},layer->name,t.muted,12);
-            g.text({item.right()-width,item.y,width,24},value,ink,12,true,DT_RIGHT);
+            // Hover changes drawing priority, not the identity beneath the pointer.
+            if (int(tracks.size())<=maxLines*cols) layer=&layers[n];
+            namedValue(item,*layer,12);
             hit(item,Action::Focus,layer->id);
             ++n;
         }
@@ -426,7 +496,8 @@ void Panel::chart(Canvas& g, Rect r, View view, bool large)
     }
     else curve([&](const Tick& tick){return tick.total(view);},primary);
 
-    double high=pair?0.:100.;
+    const bool autoScale=pair || k==Chart::Handles;
+    double high=autoScale?0.:100.;
     bool have=false;
     for (auto& line:lines)
     {
@@ -446,7 +517,7 @@ void Panel::chart(Canvas& g, Rect r, View view, bool large)
         high=std::max(high,peak(vals));
         lines.push_back({seriesInk(layer,t),std::move(vals),false,k==Chart::Power,0,int(layer.shape)});
     }
-    plot(g,graph,lines,pair?ceiling(high*1.05):high,point()-start,hoverPosition>=0);
+    plot(g,graph,lines,autoScale?ceiling(high*1.05):high,point()-start,hoverPosition>=0);
     if (!have)
         g.text(graph,k==Chart::Power?L"连接硬件传感器":L"等待有效样本",t.muted,12,false,DT_CENTER);
 }
@@ -553,7 +624,7 @@ void Panel::details(Canvas& g)
             left+=size+6;
         }
         bool narrow=w<545;
-        button(g,{narrow?x:w-x-120,narrow?110:76,120,28},tracked(detail)?L"移除对比":L"加入六图对比",
+        button(g,{narrow?x:w-x-120,narrow?110:76,120,28},tracked(detail)?L"移除对比":L"加入八图对比",
             Action::CompareRow,tracked(detail)!=nullptr,detail);
         auto start=first();
         auto v=samples(history,start,[&](const Tick& frame){
@@ -564,7 +635,8 @@ void Panel::details(Canvas& g)
         auto type=chosen<2?Chart::Cpu:Chart::Disk;
         g.text({x,bottom-40,w-2*x,34},summary(v,type,chosen==2),t.ink,13,true);
         Rect graph{x,narrow?150:118,w-2*x,bottom-(narrow?221:189)};
-        plot(g,graph,{{t.plots[chosen],std::move(v),true}},high,point()-start,hoverPosition>=0);
+        const auto ink=t.plots[chosen==2?int(Chart::Commit):chosen];
+        plot(g,graph,{{ink,std::move(v),true}},high,point()-start,hoverPosition>=0);
         g.text({x,graph.bottom(),w-2*x,20},timeAt(start),t.faint,11);
         g.text({x,graph.bottom(),w-2*x,20},timeAt(history.cursor),t.faint,11,false,DT_RIGHT);
         auto current=u?columnValue(detailColumn,*u):Missing;
@@ -593,10 +665,13 @@ void Panel::details(Canvas& g)
             L"百分比为使用率；灰色虚线为独立刻度的频率。";
         break;
     case Chart::Gpu: note=L"按显卡标识匹配引擎；共享显存可能在多个进程中重复计数。";break;
-    case Chart::Memory: note=L"应用曲线为私有工作集占物理内存比例，进程表为私有提交量。";break;
+    case Chart::Memory: note=L"全机为已用物理内存；应用为表中「内存」（私有工作集）。曲线按物理容量计算占比。";break;
+    case Chart::Commit: note=L"全机为系统提交量；应用为表中「私有字节」。曲线按系统提交上限计算占比。";break;
+    case Chart::Handles: note=L"全机和应用均为句柄数量。应用组显示组内各进程的句柄数之和。";break;
     case Chart::Disk: note=L"应用为物理读写合计；选择单个磁盘需要可用的 ETW 采样。";break;
     case Chart::Network: note=L"全机统计物理网卡；应用收发口径可能包含虚拟接口。";break;
     case Chart::Power: note=L"仅 CPU 封装与显卡之和；应用按占比分摊估算，不是墙插功率。";break;
+    case Chart::Count: throw std::logic_error("Unknown dashboard chart");
     }
     if (kind==Chart::Power)
         button(g,{x,bottom-60,130,24},L"连接传感器日志…",Action::Sensor);

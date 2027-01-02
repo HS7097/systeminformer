@@ -57,11 +57,12 @@ struct Counters
     bool diskValid = false, netValid = false;
 };
 
-// Percentages, bytes, bytes/s. Unknown values never masquerade as zero.
+// Percentages, bytes, bytes/s and counts. Unknown values never masquerade as zero.
 struct Usage
 {
     double cpu = Missing, gpu = Missing, resident = Missing, vram = Missing;
     double commit = Missing, io = Missing, disk = Missing, net = Missing;
+    double handles = Missing;
     unsigned threads = 0;
 
     void accumulate(const Usage& next)
@@ -71,7 +72,7 @@ struct Usage
         };
         add(cpu, next.cpu); add(gpu, next.gpu); add(resident, next.resident);
         add(vram, next.vram); add(commit, next.commit); add(io, next.io);
-        add(disk, next.disk); add(net, next.net);
+        add(disk, next.disk); add(net, next.net); add(handles, next.handles);
         threads += next.threads;
     }
 };
@@ -103,6 +104,7 @@ struct Machine
     double gpu = Missing, gpuMHz = Missing, gpuTemp = Missing;
     double vram = Missing, vramTotal = Missing, memoryMHz = Missing;
     double ram = Missing, ramTotal = Missing;
+    double commit = Missing, commitLimit = Missing, handles = Missing;
     double cpuWatts = Missing, gpuWatts = Missing;
     double download = Missing, upload = Missing;
     std::vector<Core> cores;
@@ -149,7 +151,7 @@ struct Row
     bool isGroup() const { return !children.empty(); }
 };
 
-enum class Chart { Cpu, Gpu, Memory, Disk, Network, Power };
+enum class Chart { Cpu, Gpu, Memory, Disk, Network, Power, Commit, Handles, Count };
 struct View
 {
     Chart chart = Chart::Cpu;
@@ -186,11 +188,14 @@ struct Tick
             return static_cast<size_t>(view.core) < s.cores.size() ? s.cores[view.core].busy : Missing;
         case Chart::Gpu: return view.memory ? pct(s.vram, s.vramTotal) : s.gpu;
         case Chart::Memory: return pct(s.ram, s.ramTotal);
+        case Chart::Commit: return pct(s.commit, s.commitLimit);
+        case Chart::Handles: return s.handles;
         case Chart::Disk:
             if (auto d = s.drive(view.drive)) return sum(d->read, d->write);
             return Missing;
         case Chart::Network: return sum(s.download, s.upload);
         case Chart::Power: return sum(s.cpuWatts, s.gpuWatts);
+        case Chart::Count: break;
         }
         return Missing;
     }
@@ -218,6 +223,8 @@ struct Tick
             return 0;
         case Chart::Gpu: return view.memory ? pct(value->vram, system.vramTotal) : value->gpu;
         case Chart::Memory: return pct(value->resident, system.ramTotal);
+        case Chart::Commit: return pct(value->commit, system.commitLimit);
+        case Chart::Handles: return value->handles;
         case Chart::Network: return value->net;
         case Chart::Disk:
             if (view.drive == AllDisks) return value->disk;
@@ -233,6 +240,7 @@ struct Tick
                 return Missing;
             return (system.cpu > 0 ? system.cpuWatts * std::min(1., value->cpu / system.cpu) : 0) +
                 (gpuSum > 0 ? system.gpuWatts * std::min(1., value->gpu / gpuSum) : 0);
+        case Chart::Count: break;
         }
         return Missing;
     }
@@ -260,16 +268,32 @@ inline GroupKey applicationKey(const Process& p)
     return {path.empty() ? L"image:" + lower(p.name) : L"path:" + path, p.name};
 }
 
-enum class Column { Name, Pid, Cpu, Gpu, PrivateBytes, Io, Threads, Description };
+// Ordinals are persisted as bits; display order is independent of this list.
+enum class Column { Name, Pid, Cpu, Gpu, PrivateBytes, Io, Threads, Description, WorkingSet, Handles, Count };
+constexpr unsigned columnBit(Column column) { return 1u << static_cast<unsigned>(column); }
+constexpr unsigned ColumnsV2 = 1u << 16;
+constexpr unsigned DefaultColumns = ColumnsV2 | (columnBit(Column::Count) - 1);
+
+constexpr unsigned restoreColumns(unsigned saved)
+{
+    // A legacy mask and a new mask with both new columns hidden would otherwise
+    // be indistinguishable. Migrate only once, retaining every original bit.
+    if (!(saved & ColumnsV2))
+        saved |= columnBit(Column::WorkingSet) | columnBit(Column::Handles);
+    return (saved & DefaultColumns) | ColumnsV2 | columnBit(Column::Name);
+}
+
 inline double columnValue(Column col, const Usage& u)
 {
     switch (col)
     {
     case Column::Cpu: return u.cpu;
     case Column::Gpu: return u.gpu;
+    case Column::WorkingSet: return u.resident;
     case Column::PrivateBytes: return u.commit;
     case Column::Io: return u.io;
     case Column::Threads: return u.threads;
+    case Column::Handles: return u.handles;
     default: return Missing;
     }
 }
